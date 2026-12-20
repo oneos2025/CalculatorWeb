@@ -25,6 +25,8 @@ import {
   WALL_RIGHT,
 } from '../../engines/bubble-shooter/engine';
 import { soundEngine } from '../../utils/audio';
+import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import { createMetalPBRTextures, createSkyGradientDome } from '../../utils/threeMaterials';
 import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -108,6 +110,7 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
     reportedRef.current = false;
     touchDraggingRef.current = false;
     keysRef.current.clear();
+    resetActiveProgress();
   }, [runId]);
 
   useEffect(() => {
@@ -503,6 +506,11 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
       return count + 1;
     };
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       const s = stateRef.current;
 
@@ -515,7 +523,7 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
           s.aimAngle = clampAimAngle(s.aimAngle + aimDelta * 1.85 * dt);
         }
 
-        const ev = stepBubbleShooter(s, dt);
+        const ev = stepBubbleShooter(s, dt * tempoScale);
         if (ev.bounced) soundEngine.play('click');
         if (ev.poppedCount > 0) {
           soundEngine.play(ev.poppedCount >= 4 || ev.droppedCount > 0 ? 'pickup' : 'merge');
@@ -551,6 +559,7 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
       }
 
       if (scoreRef.current) scoreRef.current.textContent = s.score.toLocaleString();
+      publishActiveProgress(s.score);
       if (comboRef.current) comboRef.current.textContent = s.combo > 1 ? `x${Math.min(4, s.combo)}` : 'x1';
       if (dropCountRef.current) dropCountRef.current.textContent = `${s.shotsUntilDrop}/${SHOTS_PER_CEILING_DROP}`;
 
@@ -658,6 +667,7 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

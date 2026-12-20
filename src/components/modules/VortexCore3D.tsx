@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createParticlePool,
@@ -518,7 +519,12 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
 
     const camScratch = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       coreBeacon.rotation.x = elapsed * 0.7;
       coreBeacon.rotation.y = elapsed * 1.1;
@@ -541,6 +547,8 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       const gp = getGamepadInput();
       let steer = steerDirRef.current + (gp.connected ? gp.lx : 0);
@@ -654,6 +662,7 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

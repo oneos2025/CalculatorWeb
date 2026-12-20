@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  APEX_NIGHT_UNLOCK_PTS,
+  calculateRaceScore,
   CHECKPOINT_SEGMENTS,
   createApexCircuitState,
   findNearestTrackSample,
@@ -132,3 +134,17 @@ test('completing a drift triggers driftBoost turbo surge', () => {
   assert.equal(ev.driftBoost, true);
   assert.ok(state.car.driftBoostTimer > 0.5);
 });
+
+test('Grand Prix Night pack unlocks at 750 pts, boosts rival speed, and adds 1.25x score bonus', () => {
+  assert.equal(APEX_NIGHT_UNLOCK_PTS, 750);
+  const day = createApexCircuitState('grand-prix-day');
+  const night = createApexCircuitState('grand-prix-night');
+  assert.equal(day.trackPack, 'grand-prix-day');
+  assert.equal(night.trackPack, 'grand-prix-night');
+  assert.ok(night.rivals[0].baseSpeed > day.rivals[0].baseSpeed);
+
+  const dayScore = calculateRaceScore(90, 'grand-prix-day');
+  const nightScore = calculateRaceScore(90, 'grand-prix-night');
+  assert.equal(nightScore, Math.round(dayScore * 1.25));
+});
+

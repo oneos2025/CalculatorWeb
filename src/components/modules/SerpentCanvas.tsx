@@ -10,6 +10,8 @@ import {
   stepSerpent,
 } from '../../engines/serpent/engine';
 import { soundEngine } from '../../utils/audio';
+import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import { createMetalPBRTextures, createStoneMasonryTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
@@ -68,6 +70,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
     if (scoreRef.current) scoreRef.current.textContent = '0';
     if (lengthRef.current) lengthRef.current.textContent = '3';
     if (speedRef.current) speedRef.current.textContent = '1.0x';
+    resetActiveProgress();
   }, [runId]);
 
   const handleDirectionInput = (dir: SerpentDir) => {
@@ -435,11 +438,17 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
 
     let smoothHeadYaw = 0;
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       const s = stateRef.current;
 
       if (phaseRef.current === 'active' && !s.ended) {
-        const ev = stepSerpent(s, dt);
+        const ev = stepSerpent(s, dt * tempoScale);
+        publishActiveProgress(s.score);
         if (ev.ateApple) soundEngine.play('pickup');
         if (ev.ateBonus) soundEngine.play('lap');
         if (ev.died) soundEngine.play('hurt');
@@ -563,6 +572,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
+import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createParticlePool,
@@ -213,8 +214,9 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
       castShadow: !isSoftwareGl,
     });
 
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
     const turfPbr = createTurfPBRTextures(maxAnisotropy, 4, 8);
-    const woodPbr = createWoodPBRTextures('#6e4221', '#462812', maxAnisotropy, 2, 2);
+    let woodPbr = createWoodPBRTextures(initialFinish.woodBaseHex, initialFinish.woodStreakHex, maxAnisotropy, 2, 2);
     const {
       map: sandMap,
       bumpMap: sandBump,
@@ -264,10 +266,30 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
       normalMap: woodPbr.normalMap,
       normalScale: new THREE.Vector2(0.28, 0.28),
       roughnessMap: woodPbr.roughnessMap,
-      roughness: 0.64,
-      metalness: 0.06,
+      color: initialFinish.trimTintHex,
+      roughness: 0.44,
+      metalness: 0.08,
+      envMapIntensity: 0.9,
     });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.24, metalness: 0.88 });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: initialFinish.metalHex,
+      roughness: 0.24,
+      metalness: 0.88,
+    });
+    const unsubTheme = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      const nextWood = createWoodPBRTextures(f.woodBaseHex, f.woodStreakHex, maxAnisotropy, 2, 2);
+      railMat.map = nextWood.map;
+      railMat.normalMap = nextWood.normalMap;
+      railMat.roughnessMap = nextWood.roughnessMap;
+      railMat.color.setHex(f.trimTintHex);
+      railMat.needsUpdate = true;
+      woodPbr.map.dispose();
+      woodPbr.normalMap.dispose();
+      woodPbr.roughnessMap.dispose();
+      woodPbr = nextWood;
+      brassMat.color.setHex(f.metalHex);
+    });
     const bunkerMat = new THREE.MeshStandardMaterial({
       map: sandMap,
       bumpMap: sandBump,
@@ -422,30 +444,30 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
         courseGroup.add(pine);
       }
 
-      // Coastal beacon lighthouse on far northwest sea stack
+      // Coastal beacon lighthouse on far northwest sea stack (clear of top-left HUD)
       const lhOutcrop = new THREE.Mesh(cliffBoulderGeo, cliffMat);
-      lhOutcrop.position.set(-13.5, -1.6, -15.5);
+      lhOutcrop.position.set(-16.8, -1.7, -9.8);
       lhOutcrop.scale.set(0.85, 0.95, 0.85);
       const lhTower = new THREE.Mesh(
         new THREE.CylinderGeometry(0.65, 1.05, 5.2, 14),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 })
       );
-      lhTower.position.set(-13.5, 2.2, -15.5);
+      lhTower.position.set(-16.8, 2.1, -9.8);
       const lhBand = new THREE.Mesh(
         new THREE.CylinderGeometry(0.81, 0.92, 1.5, 14),
-        new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.5 })
+        new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 })
       );
-      lhBand.position.set(-13.5, 2.1, -15.5);
+      lhBand.position.set(-16.8, 2.0, -9.8);
       const lhLantern = new THREE.Mesh(
         new THREE.CylinderGeometry(0.55, 0.55, 0.85, 12),
         new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 1.5 })
       );
-      lhLantern.position.set(-13.5, 5.1, -15.5);
+      lhLantern.position.set(-16.8, 5.0, -9.8);
       const lhCap = new THREE.Mesh(
         new THREE.ConeGeometry(0.75, 0.75, 12),
         new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
       );
-      lhCap.position.set(-13.5, 5.9, -15.5);
+      lhCap.position.set(-16.8, 5.8, -9.8);
       courseGroup.add(lhOutcrop, lhTower, lhBand, lhLantern, lhCap);
 
       for (const [gx, gz, hw, hd] of h.bounds) {
@@ -460,7 +482,10 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
         wm.position.set(wx, 0.24, wz);
         wm.castShadow = !isSoftwareGl;
         wm.receiveShadow = true;
-        courseGroup.add(wm);
+        // Subtle brushed brass side skirt accent leaving the warm teak rail top visible
+        const trim = new THREE.Mesh(createBeveledBox(hw * 2 + 0.03, 0.06, hd * 2 + 0.03, 0.02, 1), brassMat);
+        trim.position.set(wx, 0.06, wz);
+        courseGroup.add(wm, trim);
       }
 
       if (h.bunkers) {
@@ -489,8 +514,8 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
       aimAngle = Math.atan2(h.cup[0] - bx, h.cup[1] - bz);
       ballMesh.position.set(bx, 0.24, bz);
       flagGroup.position.set(h.cup[0], 0.05, h.cup[1]);
-      camera.position.set(bx * 0.55, 11.5, bz * 0.65 + 11.5);
-      camera.lookAt(bx * 0.65, 0, bz * 0.65 - 1.5);
+      camera.position.set(bx * 0.55, 12.6, bz * 0.65 + 12.8);
+      camera.lookAt(bx * 0.65, 0, bz * 0.65 - 1.2);
 
       setHud({
         hole: idx + 1,
@@ -791,6 +816,10 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
     });
 
     return () => {
+      unsubTheme();
+      woodPbr.map.dispose();
+      woodPbr.normalMap.dispose();
+      woodPbr.roughnessMap.dispose();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

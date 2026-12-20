@@ -17,6 +17,7 @@ import {
 } from '../../engines/strata-breaker/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -508,6 +509,11 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
 
     rebuildBricks(stateRef.current);
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     let hudAccum = 0;
     const stopLoop = studio.startLoop((dt, elapsed) => {
       const st = stateRef.current;
@@ -525,7 +531,8 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
         if (Math.abs(moveDir) > 0.05) {
           pointerTargetXRef.current = null;
         }
-        stepStrata(st, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        stepStrata(st, simDt, {
           targetPaddleX: pointerTargetXRef.current ?? undefined,
           moveDir,
           launchOrFire: keysRef.current.fire || gp.a || gp.b || gp.zr,
@@ -699,6 +706,7 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

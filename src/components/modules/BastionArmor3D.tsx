@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
-  createGridTileTexture,
+  createCanvasTexture,
   createMetalPBRTextures,
   createParticlePool,
   createRockPBRTextures,
   createSkyGradientDome,
   createStoneMasonryTextures,
-  createWoodPBRTextures,
   PBRTextureSet,
 } from '../../utils/threeMaterials';
 import {
@@ -315,11 +315,46 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
       castShadow: !isSoftwareGl,
     });
 
-    const metalPbr = createMetalPBRTextures('#d4dce8', maxAnisotropy, 2, 2);
-    const floorTex = createGridTileTexture('#2e3545', '#3e475c', '#f59e0b', maxAnisotropy, 16, 16);
-    const stoneTex = createStoneMasonryTextures(maxAnisotropy, 10, 2, [96, 106, 124]);
-    const woodPbr = createWoodPBRTextures('#92400e', '#582506', maxAnisotropy, 2, 2);
-    const groundRockPbr = createRockPBRTextures([90, 62, 48], [62, 48, 38], maxAnisotropy, 12, 12);
+    const metalPbr = createMetalPBRTextures('#c8d2de', maxAnisotropy, 2, 2);
+    const floorTex = createCanvasTexture(
+      512,
+      (ctx, s) => {
+        ctx.fillStyle = '#252a33';
+        ctx.fillRect(0, 0, s, s);
+        // Subtle weathered concrete & basalt slabs
+        for (let gy = 0; gy < 4; gy++) {
+          for (let gx = 0; gx < 4; gx++) {
+            const shade = 34 + ((gx * 7 + gy * 13) % 9);
+            ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 10})`;
+            ctx.fillRect(gx * 128 + 3, gy * 128 + 3, 122, 122);
+          }
+        }
+        // Dark expansion joint seams
+        ctx.strokeStyle = 'rgba(10, 14, 20, 0.72)';
+        ctx.lineWidth = 4;
+        for (let i = 0; i <= 4; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * 128, 0);
+          ctx.lineTo(i * 128, s);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(0, i * 128);
+          ctx.lineTo(s, i * 128);
+          ctx.stroke();
+        }
+        // Subtle surface grain
+        for (let i = 0; i < 650; i++) {
+          const x = (i * 97) % s;
+          const y = (i * 193) % s;
+          const a = i % 2 === 0 ? 0.045 : 0.03;
+          ctx.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a + 0.02})`;
+          ctx.fillRect(x, y, 2, 2);
+        }
+      },
+      { repeatX: 6, repeatY: 6, anisotropy: maxAnisotropy }
+    );
+    const stoneTex = createStoneMasonryTextures(maxAnisotropy, 10, 2, [92, 100, 114]);
+    const groundRockPbr = createRockPBRTextures([82, 62, 52], [54, 48, 44], maxAnisotropy, 12, 12);
 
     const arenaHalf = 34;
     const floor = new THREE.Mesh(
@@ -327,9 +362,9 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
       new THREE.MeshStandardMaterial({
         map: floorTex,
         normalMap: metalPbr.normalMap,
-        normalScale: new THREE.Vector2(0.16, 0.16),
-        roughness: 0.72,
-        metalness: 0.18,
+        normalScale: new THREE.Vector2(0.18, 0.18),
+        roughness: 0.76,
+        metalness: 0.14,
       })
     );
     floor.rotation.x = -Math.PI / 2;
@@ -371,10 +406,10 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
       metalness: 0.14,
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xd97706,
+      color: 0x3b4454,
       normalMap: metalPbr.normalMap,
-      roughness: 0.35,
-      metalness: 0.72,
+      roughness: 0.42,
+      metalness: 0.65,
     });
     const sides: [number, number, number, number, boolean][] = [
       [0, -arenaHalf - 1, arenaHalf * 2 + 4, 2.2, true],
@@ -457,18 +492,18 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
       map: stoneTex.map,
       normalMap: stoneTex.normalMap,
       roughnessMap: stoneTex.roughnessMap,
-      color: 0xaab4c2,
-      roughness: 0.72,
-      metalness: 0.22,
+      color: 0x8b95a5,
+      roughness: 0.78,
+      metalness: 0.18,
     });
     const crateMat = new THREE.MeshStandardMaterial({
-      map: woodPbr.map,
-      normalMap: woodPbr.normalMap,
-      roughnessMap: woodPbr.roughnessMap,
-      roughness: 0.65,
-      metalness: 0.1,
+      color: 0x5c5346,
+      normalMap: stoneTex.normalMap,
+      normalScale: new THREE.Vector2(0.2, 0.2),
+      roughness: 0.82,
+      metalness: 0.14,
     });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.78 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.46, metalness: 0.72 });
     const sandbagMat = new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.9 });
     const coverLayout: [number, number, number, number, boolean][] = [
       [-13, -12, 5.2, 2.6, false],
@@ -536,7 +571,7 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
     const enemies: EnemyTank[] = [];
     for (let i = 0; i < 8; i++) {
       const heavy = i % 3 === 2;
-      const er = buildTankRig(heavy ? 0xdc2626 : 0x65a30d, heavy ? 0xfbbf24 : 0xf43f5e, metalPbr);
+      const er = buildTankRig(heavy ? 0x7f3030 : 0x4b5c49, heavy ? 0xd97706 : 0xb45309, metalPbr);
       if (heavy) er.root.scale.setScalar(1.18);
       er.root.visible = false;
       scene.add(er.root);
@@ -763,7 +798,12 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
 
     const camScratch = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
 
       if (phaseRef.current === 'title') {
@@ -779,6 +819,8 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       const vi = vInRef.current;
       const gp = getGamepadInput();
@@ -996,6 +1038,7 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
 
     return () => {
       stopLoop();
+      unsubTempo();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

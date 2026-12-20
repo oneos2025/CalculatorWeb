@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { ChevronLeft, ChevronRight, Zap } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Lock, Zap } from 'lucide-react';
 import {
+  APEX_NIGHT_UNLOCK_PTS,
   ApexCircuitState,
+  ApexTrackPackId,
   calculateRaceScore,
   CHECKPOINT_SEGMENTS,
   createApexCircuitState,
@@ -21,6 +23,12 @@ import {
 } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
+import {
+  getActiveModifierTempoScale,
+  isExtraEquipped,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   createMountainRing,
   createSculptedBoulderGeometry,
@@ -217,7 +225,24 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
-  const stateRef = useRef<ApexCircuitState>(createApexCircuitState());
+  const [trackPack, setTrackPack] = useState<ApexTrackPackId>('grand-prix-day');
+  const [nightUnlocked, setNightUnlocked] = useState(() => loadProgression().xp >= APEX_NIGHT_UNLOCK_PTS);
+  const trackPackRef = useRef<ApexTrackPackId>('grand-prix-day');
+  trackPackRef.current = trackPack;
+  const applyLightingRef = useRef<((pack: ApexTrackPackId) => void) | null>(null);
+
+  useEffect(() => {
+    const unsub = subscribeProgression((p) => {
+      const unlocked = p.xp >= APEX_NIGHT_UNLOCK_PTS;
+      setNightUnlocked(unlocked);
+      if (!unlocked && trackPackRef.current === 'grand-prix-night') {
+        setTrackPack('grand-prix-day');
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const stateRef = useRef<ApexCircuitState>(createApexCircuitState('grand-prix-day'));
   const keysRef = useRef<Set<string>>(new Set());
   const touchInputRef = useRef({
     left: false,
@@ -247,11 +272,12 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
   };
 
   useEffect(() => {
-    stateRef.current = createApexCircuitState();
+    stateRef.current = createApexCircuitState(trackPackRef.current);
+    applyLightingRef.current?.(trackPackRef.current);
     reportedFinishRef.current = false;
     keysRef.current.clear();
     clearAllTouch();
-  }, [runId]);
+  }, [runId, trackPack]);
 
   useEffect(() => {
     if (phase !== 'active') {
@@ -296,6 +322,73 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     skyUniforms.sunPosition.value.copy(sunDir);
     scene.add(sky);
 
+    // Rich Midnight Indigo Night Sky Dome + subtle starfield (replaces pitch-black Sky shader at night)
+    const nightDomeGeo = new THREE.SphereGeometry(1260, 32, 20);
+    const nightDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x060c1f) },
+        midColor: { value: new THREE.Color(0x102042) },
+        horizonColor: { value: new THREE.Color(0x1f355e) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = clamp(normalize(vWorldPos).y, 0.0, 1.0);
+          vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+          col = mix(col, topColor, smoothstep(0.24, 0.78, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const nightDome = new THREE.Mesh(nightDomeGeo, nightDomeMat);
+    nightDome.visible = false;
+    scene.add(nightDome);
+
+    const starCount = 260;
+    const starPositions = new Float32Array(starCount * 3);
+    const hash = (n: number) => {
+      const x = Math.sin(n) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    for (let i = 0; i < starCount; i++) {
+      const a = hash(i * 12.9898 + 1.23) * Math.PI * 2;
+      const elev = 0.08 + Math.pow(hash(i * 78.233 + 4.56), 0.7) * 0.78;
+      const r = 1180;
+      starPositions[i * 3] = Math.cos(a) * Math.cos(elev) * r;
+      starPositions[i * 3 + 1] = Math.sin(elev) * r;
+      starPositions[i * 3 + 2] = Math.sin(a) * Math.cos(elev) * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xdbeafe,
+      size: 2.6,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      fog: false,
+    });
+    const nightStars = new THREE.Points(starGeo, starMat);
+    nightStars.visible = false;
+    scene.add(nightStars);
+
+    let cloudMatRef: THREE.SpriteMaterial | null = null;
+
     // Warm crisp afternoon sun + cool vibrant hemisphere sky fill
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x265934, 0.98);
     scene.add(hemi);
@@ -315,6 +408,57 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     sun.shadow.normalBias = 0.025;
     scene.add(sun);
     scene.add(sun.target);
+
+    // Grand Prix Night stadium floodlights (toggled live when Night GP pack is selected)
+    const nightFloods: THREE.PointLight[] = [];
+    const floodSpots: [number, number][] = [
+      [880, 1080],
+      [1580, 960],
+      [1480, 320],
+      [960, 175],
+      [250, 480],
+      [340, 1020],
+    ];
+    for (const [fx, fy] of floodSpots) {
+      const fl = new THREE.PointLight(0xe0f2fe, 0, 165, 1.45);
+      fl.position.set(toWorldX(fx), 34, toWorldZ(fy));
+      scene.add(fl);
+      nightFloods.push(fl);
+    }
+
+    const applyPackLighting = (pack: ApexTrackPackId) => {
+      const isNight = pack === 'grand-prix-night';
+      scene.background = new THREE.Color(isNight ? 0x0b1630 : 0x67b5f8);
+      sky.visible = !isNight;
+      nightDome.visible = isNight;
+      nightStars.visible = isNight;
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.setHex(isNight ? 0x162647 : 0xaad4f5);
+      }
+      if (!isNight) {
+        skyUniforms.turbidity.value = 1.45;
+        skyUniforms.rayleigh.value = 0.72;
+        const phi = THREE.MathUtils.degToRad(90 - 46);
+        const theta = THREE.MathUtils.degToRad(142);
+        const dir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+        skyUniforms.sunPosition.value.copy(dir);
+      }
+      if (cloudMatRef) {
+        cloudMatRef.color.setHex(isNight ? 0x2c3f63 : 0xffffff);
+        cloudMatRef.opacity = isNight ? 0.24 : 0.8;
+      }
+      hemi.color.setHex(isNight ? 0x4f78c4 : 0xdbeafe);
+      hemi.groundColor.setHex(isNight ? 0x0f172a : 0x265934);
+      hemi.intensity = isNight ? 0.34 : 0.98;
+      sun.color.setHex(isNight ? 0x93c5fd : 0xfff4de);
+      sun.intensity = isNight ? 0.42 : 2.3;
+      renderer.toneMappingExposure = isNight ? 0.9 : 0.94;
+      for (const fl of nightFloods) {
+        fl.intensity = isNight ? 1350 : 0;
+      }
+    };
+    applyLightingRef.current = applyPackLighting;
+    applyPackLighting(trackPackRef.current);
 
     // Continuous Seamless Valley Floor -> Undulating Emerald Hills -> Mountain Ridges
     const lakeWorldX = toWorldX(890);
@@ -732,11 +876,13 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     const softCloudTex = createSoftCloudTexture();
     const cloudSpriteMat = new THREE.SpriteMaterial({
       map: softCloudTex,
+      color: trackPackRef.current === 'grand-prix-night' ? 0x2c3f63 : 0xffffff,
       transparent: true,
-      opacity: 0.8,
+      opacity: trackPackRef.current === 'grand-prix-night' ? 0.24 : 0.8,
       depthWrite: false,
       fog: false,
     });
+    cloudMatRef = cloudSpriteMat;
     for (let c = 0; c < 18; c++) {
       const sp = new THREE.Sprite(cloudSpriteMat);
       const ang = (c / 18) * Math.PI * 2;
@@ -1055,6 +1201,32 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     let hitSoundCooldown = 0;
     let finalLapMusicBoosted = false;
 
+    let tempoScale = getActiveModifierTempoScale();
+    const applyCarExtras = (prog: ReturnType<typeof loadProgression>) => {
+      const obsidian = isExtraEquipped(prog, 'car-obsidian');
+      playerCar.bodyMat.color.setHex(obsidian ? 0x1e222b : 0xf8fafc);
+      playerCar.bodyMat.roughness = obsidian ? 0.34 : 0.12;
+      playerCar.bodyMat.metalness = obsidian ? 0.52 : 0.22;
+      playerCar.bodyMat.needsUpdate = true;
+      playerCar.liveryMat.color.setHex(obsidian ? 0xf5d07a : 0xf97316);
+      playerCar.liveryMat.needsUpdate = true;
+
+      const flameMat = playerCar.boostFlame.material as THREE.MeshBasicMaterial;
+      if (isExtraEquipped(prog, 'trail-aurora')) {
+        flameMat.color.setHex(0x22d3ee);
+      } else if (isExtraEquipped(prog, 'trail-solar')) {
+        flameMat.color.setHex(0xfb923c);
+      } else {
+        flameMat.color.setHex(0x38bdf8);
+      }
+    };
+    applyCarExtras(loadProgression());
+
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+      applyCarExtras(next);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       padSoundCooldown = Math.max(0, padSoundCooldown - dt);
       hitSoundCooldown = Math.max(0, hitSoundCooldown - dt);
@@ -1068,7 +1240,8 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
         const gp = getGamepadInput();
         isBrakingInput =
           keys.has('s') || keys.has('arrowdown') || touch.brake || (gp.connected && (gp.zl || gp.ly > 0.45));
-        const ev = stepApexCircuit(s, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        const ev = stepApexCircuit(s, simDt, {
           throttle:
             keys.has('w') || keys.has('arrowup') || touch.gas || touch.boost || (gp.connected && (gp.zr || gp.ly < -0.45)),
           brake: isBrakingInput,
@@ -1104,14 +1277,16 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
           reportedFinishRef.current = true;
           const totalTimeSec = s.totalTime;
           const posBonus = Math.max(0, (s.totalRacers - s.position) * 450);
-          const score = calculateRaceScore(totalTimeSec) + posBonus;
+          const score = calculateRaceScore(totalTimeSec, s.trackPack) + posBonus;
           const timeMs = Math.round(totalTimeSec * 1000);
           setTimeout(() => {
             onSessionEndRef.current({
               score,
               won: true,
               timeMs,
-              summaryLabel: `Finished P${s.position}/${s.totalRacers} · ${s.totalLaps} Laps in ${formatRaceTime(totalTimeSec)}`,
+              summaryLabel: `Finished P${s.position}/${s.totalRacers} · ${
+                s.trackPack === 'grand-prix-night' ? 'Night GP · ' : ''
+              }${s.totalLaps} Laps in ${formatRaceTime(totalTimeSec)}`,
               metrics: [
                 { label: 'Position', value: `P${s.position} / ${s.totalRacers}` },
                 { label: 'Total Time', value: formatRaceTime(totalTimeSec) },
@@ -1301,6 +1476,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
 
     return () => {
       stopLoop();
+      unsubTempo();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -1365,6 +1541,41 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
               <span ref={sectorRef} className="font-mono text-[11px] font-semibold text-slate-300 tabular-nums">
                 S1/3
               </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-1 border-t border-white/10 pointer-events-auto">
+              <span className="text-[9px] uppercase tracking-wider text-slate-400 mr-1">Pack</span>
+              <button
+                type="button"
+                onClick={() => setTrackPack('grand-prix-day')}
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
+                  trackPack === 'grand-prix-day'
+                    ? 'bg-sky-400 text-[#0A0D13]'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                Day GP
+              </button>
+              <button
+                type="button"
+                disabled={!nightUnlocked}
+                title={
+                  nightUnlocked
+                    ? 'Floodlit Night Grand Prix · Faster rivals & +25% index'
+                    : `Unlocks at ${APEX_NIGHT_UNLOCK_PTS} studio pts`
+                }
+                onClick={() => setTrackPack('grand-prix-night')}
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                  trackPack === 'grand-prix-night'
+                    ? 'bg-amber-400 text-[#0A0D13] cursor-pointer'
+                    : nightUnlocked
+                    ? 'bg-white/5 text-slate-200 hover:bg-white/10 cursor-pointer'
+                    : 'bg-white/5 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {!nightUnlocked && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
+                <span>Night GP</span>
+              </button>
             </div>
           </div>
 

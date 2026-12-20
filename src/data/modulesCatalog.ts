@@ -304,7 +304,7 @@ export const MODULES_CATALOG: ModuleMeta[] = [
     description:
       'Guide falling 3D gemstone blocks across a 4×4 containment shaft. Rotate pieces in two axes, orbit the chamber angle, clear completed layers, and compare runs.',
     controlsSummary: 'WASD / Arrows Shift · Z/X Rotate 3D · Space Drop · Q/E Orbit Cam',
-    image: '',
+    image: '/src/assets/images/hexastack_cover_1797796070008.jpg',
     accentHex: '#EC4899',
   },
   {
@@ -317,7 +317,7 @@ export const MODULES_CATALOG: ModuleMeta[] = [
     description:
       'Tilt a suspended walnut frame to guide a mirror-chrome sphere past brass openings, gather emerald nodes, reach the gold vault, and compare runs in Pair rooms.',
     controlsSummary: 'WASD / Arrows / Drag Tilt Board · P Pause · R Reset',
-    image: '',
+    image: '/src/assets/images/chrono_sphere_cover_1797796071356.jpg',
     accentHex: '#D4A438',
   },
   {
@@ -383,8 +383,22 @@ export const MODULES_CATALOG: ModuleMeta[] = [
     description:
       'Bank precision shots across a frosted obsidian airflow rink fitted with glowing goal pockets, sculpted strikers, kinetic trails, Local 2-Seat play, three AI tiers, and live cabinet finishes.',
     controlsSummary: 'Pointer / WASD Move · Arrows (Seat 2) · R Reset · P Pause',
-    image: '',
+    image: '/src/assets/images/drift_rink_cover_1797796069474.jpg',
     accentHex: '#38BDF8',
+    featured: true,
+  },
+  {
+    id: 'dusk-archery',
+    title: 'Dusk Archery 3D',
+    category: 'Kinetic',
+    seats: 'Solo · Pair Room',
+    avgSession: '2–4 min',
+    tagline: 'Sunset alpine cedar range with ballistic arrow drift, wind pennants, and brass bells.',
+    description:
+      'Draw a laminated recurve bow from a timber twilight pavilion overlooking pine-rimmed peaks. Compensate for gravity and live crosswind across static butts, sliding rail targets, and bonus brass bells.',
+    controlsSummary: 'Pointer / WASD Aim · Hold Click / Space Draw & Loose · P Pause',
+    image: '/src/assets/images/dusk_archery_cover_1797798567856.jpg',
+    accentHex: '#F59E0B',
     featured: true,
   },
 ];

@@ -6,6 +6,10 @@ import {
   evaluateProgressionRun,
   getDailyTasksForDate,
   getUnlockedThemes,
+  MILESTONES,
+  purchaseAvatar,
+  purchaseFrame,
+  purchaseOrToggleExtra,
   STUDIO_THEMES,
 } from './progression.ts';
 
@@ -82,4 +86,61 @@ describe('Progression, Daily Brief & Studio Accent Themes', () => {
       assert.match(theme.cabinetFinish.woodStreakHex, /^#[0-9a-f]{6}$/i);
     }
   });
+
+  it('includes 17 milestones covering Drift Rink, Solaris, Strata, Aether, and Dusk Archery', () => {
+    assert.equal(MILESTONES.length, 17);
+    const ids = new Set(MILESTONES.map((m) => m.id));
+    for (const id of [
+      'drift-master',
+      'solaris-ace',
+      'strata-breaker',
+      'aether-optic',
+      'dusk-marksman',
+    ]) {
+      assert.ok(ids.has(id), `Expected milestone ${id}`);
+    }
+
+    const records = createEmptyRecords();
+    records['dusk-archery'].bestValue = 850;
+    const initial = createInitialProgression('2026-12-20');
+    const res = evaluateProgressionRun(
+      initial,
+      records,
+      { moduleId: 'dusk-archery', value: 850, cleared: true },
+      '2026-12-20'
+    );
+    assert.ok(res.newlyUnlockedMilestones.some((m) => m.id === 'dusk-marksman'));
+  });
+
+  it('awards coins from runs and supports unlocking avatars, frames, and mutually exclusive trails', () => {
+    const records = createEmptyRecords();
+    const initial = createInitialProgression('2026-12-20');
+    assert.equal(initial.coins, 100);
+    assert.equal(purchaseAvatar(initial, 'crimson-racer'), null); // costs 120
+
+    const res = evaluateProgressionRun(
+      initial,
+      records,
+      { moduleId: 'dusk-archery', value: 600, cleared: true },
+      '2026-12-20'
+    );
+    assert.ok(res.coinsGained >= 80);
+    assert.equal(res.nextState.coins, initial.coins + res.coinsGained);
+
+    const rich = { ...res.nextState, coins: 1000 };
+    const withAvatar = purchaseAvatar(rich, 'crimson-racer')!;
+    assert.equal(withAvatar.selectedAvatarId, 'crimson-racer');
+    assert.equal(withAvatar.coins, 880);
+
+    const withFrame = purchaseFrame(withAvatar, 'brass-ring')!;
+    assert.equal(withFrame.selectedFrameId, 'brass-ring');
+    assert.equal(withFrame.coins, 800);
+
+    const withAurora = purchaseOrToggleExtra(withFrame, 'trail-aurora')!;
+    assert.ok(withAurora.equippedExtraIds.includes('trail-aurora'));
+    const withSolar = purchaseOrToggleExtra(withAurora, 'trail-solar')!;
+    assert.ok(withSolar.equippedExtraIds.includes('trail-solar'));
+    assert.equal(withSolar.equippedExtraIds.includes('trail-aurora'), false);
+  });
 });
+

@@ -22,7 +22,12 @@ import {
 } from '../../engines/solaris-table/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  getCabinetFinish,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -838,6 +843,11 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
     ro.observe(mount);
     onResize();
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     let hudAccum = 0;
     const stopLoop = studio.startLoop((dt, elapsed) => {
       const st = stateRef.current;
@@ -856,7 +866,8 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
         inputRef.current.nudgeRight = false;
         touchInputRef.current.nudgeQueued = false;
 
-        stepSolaris(st, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        stepSolaris(st, simDt, {
           leftFlipper: leftHeld,
           rightFlipper: rightHeld,
           plungerHold: plungerHeld,
@@ -1017,6 +1028,7 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
     });
 
     return () => {
+      unsubTempo();
       unsubTheme();
       woodTex.map.dispose();
       woodTex.normalMap.dispose();

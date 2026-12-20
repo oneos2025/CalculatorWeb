@@ -6,10 +6,12 @@ import {
   Award,
   Check,
   CloudCheck,
+  Coins,
   Copy,
   Gamepad2,
   LayoutGrid,
   Link2,
+  Lock,
   LogIn,
   Music,
   Pause,
@@ -27,13 +29,19 @@ import { db } from '../firebase';
 import { MusicTheme, soundEngine } from '../utils/audio';
 import { sanitizeOperatorName } from '../utils/cloudSync';
 import { triggerGamepadRumble, useGamepadStatus } from '../utils/gamepad';
+import { resetActiveProgress, subscribeActiveProgress } from '../utils/liveProgress';
 import { TIMED_MODULES } from '../utils/metrics';
 import {
   getStudioModifierById,
   isModifierUnlocked,
   loadProgression,
   ProgressionUpdateResult,
+  saveProgression,
+  STUDIO_MODIFIERS,
+  StudioModifierId,
+  subscribeProgression,
 } from '../utils/progression';
+import { StudioAvatar } from './StudioAvatar';
 import { buildRoomInviteUrl, SharedRoomDoc } from '../utils/roomLogic';
 import {
   createSharedRoom,
@@ -132,6 +140,30 @@ export function ModuleShell({
   const [pairMessage, setPairMessage] = useState<string | null>(null);
   const [copiedPair, setCopiedPair] = useState<'code' | 'link' | null>(null);
   const gpSummary = useGamepadStatus();
+  const [progState, setProgState] = useState(() => loadProgression());
+  const activeModifier = isModifierUnlocked(progState.selectedModifierId, progState.xp)
+    ? getStudioModifierById(progState.selectedModifierId)
+    : STUDIO_MODIFIERS[0];
+
+  useEffect(() => {
+    return subscribeProgression((p) => {
+      setProgState(p);
+    });
+  }, []);
+
+  const [liveScore, setLiveScore] = useState(0);
+  useEffect(() => {
+    resetActiveProgress();
+    return subscribeActiveProgress((v) => setLiveScore(v));
+  }, [runId, module.id]);
+
+  const handleSelectModifier = (modId: StudioModifierId) => {
+    const cur = loadProgression();
+    if (!isModifierUnlocked(modId, cur.xp)) return;
+    const next = { ...cur, selectedModifierId: modId };
+    saveProgression(next);
+    setProgState(next);
+  };
 
   const supportsVirtualPad =
     module.id === 'apex-circuit' ||
@@ -452,6 +484,56 @@ export function ModuleShell({
               <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Calculator</span>
             </button>
+
+            {(bestValue > 0 || bestLabel) && (() => {
+              const isScored = !TIMED_MODULES.has(module.id) && bestValue > 0;
+              const pct = isScored ? Math.min(100, Math.round((liveScore / bestValue) * 100)) : 0;
+              const beatPb = isScored && liveScore >= bestValue && liveScore > 0;
+              return (
+                <div
+                  title={
+                    isScored
+                      ? `Personal best target: ${bestValue.toLocaleString()} (${pct}% reached)`
+                      : 'Current personal best target'
+                  }
+                  className={`relative hidden md:inline-flex h-10 px-3 bg-[#151A23]/92 border rounded-lg text-xs font-medium text-slate-200 items-center gap-1.5 pointer-events-none tabular-nums overflow-hidden ${
+                    beatPb ? 'border-emerald-400/50' : 'border-amber-400/25'
+                  }`}
+                >
+                  {isScored && pct > 0 && (
+                    <div
+                      className={`absolute left-0 bottom-0 h-[3px] transition-all duration-150 ${
+                        beatPb ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  )}
+                  <Trophy
+                    className={`w-3.5 h-3.5 shrink-0 ${beatPb ? 'text-emerald-400' : 'text-amber-400'}`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                    {beatPb ? 'New PB' : 'Best'}
+                  </span>
+                  <span className={`font-mono font-semibold ${beatPb ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {bestLabel ? bestLabel.replace(/^Best\s+/i, '') : bestValue.toLocaleString()}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <div
+              title={`Coins: ${progState.coins.toLocaleString()}`}
+              className="hidden lg:inline-flex h-10 pl-1.5 pr-2.5 bg-[#151A23]/92 border border-white/15 rounded-lg text-xs font-mono font-bold text-amber-300 items-center gap-1.5 pointer-events-none tabular-nums"
+            >
+              <StudioAvatar
+                avatarId={progState.selectedAvatarId}
+                frameId={progState.selectedFrameId}
+                size="xs"
+              />
+              <Coins className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+              <span>{progState.coins.toLocaleString()}</span>
+            </div>
 
             <button
               type="button"
@@ -850,10 +932,51 @@ export function ModuleShell({
                 )}
               </div>
             )}
+            {/* Inline Studio Modifier Quick-Switcher */}
+            <div className="mt-6 max-w-2xl">
+              <div className="text-[11px] font-medium text-slate-400 mb-2">
+                Studio Modifier · {activeModifier.shortDesc}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {STUDIO_MODIFIERS.map((mod) => {
+                  const unlocked = isModifierUnlocked(mod.id, progState.xp);
+                  const active = activeModifier.id === mod.id;
+                  const tempoLabel = `${mod.tempoMultiplier.toFixed(2).replace(/\.?0+$/, '')}×`;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      disabled={!unlocked}
+                      title={unlocked ? mod.shortDesc : `Unlocks at ${mod.unlockPoints} studio pts`}
+                      onClick={() => handleSelectModifier(mod.id)}
+                      className={`px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+                        active
+                          ? 'bg-amber-400 text-[#0A0D13] border-amber-300 cursor-pointer'
+                          : unlocked
+                          ? 'bg-[#131924]/90 text-slate-200 border-white/15 hover:border-white/35 cursor-pointer'
+                          : 'bg-[#0E131D]/70 text-slate-500 border-white/5 cursor-not-allowed'
+                      }`}
+                    >
+                      {!unlocked && <Lock className="w-3 h-3" aria-hidden="true" />}
+                      <span>{mod.name}</span>
+                      <span className="font-mono text-[10px] opacity-80">{tempoLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           <div className="relative z-10 px-6 sm:px-12 pb-6 text-xs sm:text-sm text-slate-400 flex flex-wrap items-center justify-between gap-2">
-            <span>{module.controlsSummary}</span>
+            <span>
+              {module.controlsSummary}
+              {activeModifier && activeModifier.id !== 'standard' && (
+                <span className="text-amber-300/90 font-medium">
+                  {' '}
+                  · {activeModifier.name} {activeModifier.tempoMultiplier.toFixed(2).replace(/\.?0+$/, '')}× tempo
+                </span>
+              )}
+            </span>
             {gpSummary.connected && (
               <span className="text-emerald-300 font-medium">
                 {gpSummary.isSwitchPro ? 'Switch Pro USB Active' : 'USB Controller Active'} · A Open · + Pause
@@ -876,7 +999,41 @@ export function ModuleShell({
             <h2 id="pause-modal-title" className="font-display text-2xl font-bold text-white mb-2">
               Paused
             </h2>
-            <p className="text-xs text-slate-400 mb-6">{module.controlsSummary}</p>
+            <p className="text-xs text-slate-400 mb-4">{module.controlsSummary}</p>
+
+            {/* In-Pause Modifier Quick-Switcher */}
+            <div className="mb-5 pt-3 border-t border-white/10">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
+                <span>Modifier</span>
+                <span className="text-amber-300 font-medium">
+                  {activeModifier.name} · {activeModifier.tempoMultiplier.toFixed(2).replace(/\.?0+$/, '')}× tempo
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {STUDIO_MODIFIERS.map((mod) => {
+                  const unlocked = isModifierUnlocked(mod.id, progState.xp);
+                  const active = activeModifier.id === mod.id;
+                  return (
+                    <button
+                      key={mod.id}
+                      type="button"
+                      disabled={!unlocked}
+                      onClick={() => handleSelectModifier(mod.id)}
+                      className={`px-2 py-1.5 rounded-md text-[11px] font-semibold border transition-colors inline-flex items-center justify-center gap-1 truncate ${
+                        active
+                          ? 'bg-amber-400 text-[#0A0D13] border-amber-300 cursor-pointer'
+                          : unlocked
+                          ? 'bg-[#1E2532] text-slate-200 border-white/10 hover:border-white/30 cursor-pointer'
+                          : 'bg-[#10151F] text-slate-500 border-white/5 cursor-not-allowed'
+                      }`}
+                    >
+                      {!unlocked && <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />}
+                      <span className="truncate">{mod.name.split(' ')[0]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="flex flex-col gap-3">
               <button
@@ -974,6 +1131,15 @@ export function ModuleShell({
                   </span>
                   <span className="font-mono font-bold studio-accent-text tabular-nums">
                     +{outcome.progressionUpdate.xpGained} pts · Total {outcome.progressionUpdate.nextState.xp}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-white/10">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                    <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                    <span>Vault Coins</span>
+                  </span>
+                  <span className="font-mono font-bold text-amber-300 tabular-nums">
+                    +{outcome.progressionUpdate.coinsGained} coins · Balance {outcome.progressionUpdate.nextState.coins.toLocaleString()}
                   </span>
                 </div>
                 {(outcome.progressionUpdate.newlyCompletedTasks.length > 0 ||

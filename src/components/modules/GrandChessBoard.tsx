@@ -41,6 +41,7 @@ import {
 } from '../../engines/grand-chess/engine';
 import { soundEngine } from '../../utils/audio';
 import { triggerGamepadRumble } from '../../utils/gamepad';
+import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
 import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -906,15 +907,39 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
 
     // Walnut & Brass Beveled Board Plinth + Corner Brackets + Side Felt Trays
     const mats = createChessMaterialPack();
-    const walnutPlinthPbr = createWoodPBRTextures('#4d2e1b', '#2c170c', maxAnisotropy, 2, 2);
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
+    let walnutPlinthPbr = createWoodPBRTextures(
+      initialFinish.woodBaseHex,
+      initialFinish.woodStreakHex,
+      maxAnisotropy,
+      2,
+      2
+    );
     const walnutFrameMat = new THREE.MeshPhysicalMaterial({
       map: walnutPlinthPbr.map,
       normalMap: walnutPlinthPbr.normalMap,
       roughnessMap: walnutPlinthPbr.roughnessMap,
+      color: initialFinish.trimTintHex,
       roughness: 0.36,
       metalness: 0.06,
       clearcoat: 0.5,
       clearcoatRoughness: 0.22,
+    });
+    mats.brass.color.setHex(initialFinish.metalHex);
+    const unsubFinish = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      const nextPbr = createWoodPBRTextures(f.woodBaseHex, f.woodStreakHex, maxAnisotropy, 2, 2);
+      walnutFrameMat.map = nextPbr.map;
+      walnutFrameMat.normalMap = nextPbr.normalMap;
+      walnutFrameMat.roughnessMap = nextPbr.roughnessMap;
+      walnutFrameMat.color.setHex(f.trimTintHex);
+      walnutFrameMat.needsUpdate = true;
+      walnutPlinthPbr.map.dispose();
+      walnutPlinthPbr.normalMap.dispose();
+      walnutPlinthPbr.roughnessMap.dispose();
+      walnutPlinthPbr = nextPbr;
+      mats.brass.color.setHex(f.metalHex);
+      requestRenderRef.current();
     });
     const plinth = new THREE.Mesh(createBeveledBox(9.7, 0.48, 9.7, 0.08, 2), walnutFrameMat);
     plinth.position.y = -0.1;
@@ -1275,12 +1300,16 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
     controller.requestRender();
 
     return () => {
+      unsubFinish();
       requestRenderRef.current = () => {};
       controller.dispose();
       controls.dispose();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      walnutPlinthPbr.map.dispose();
+      walnutPlinthPbr.normalMap.dispose();
+      walnutPlinthPbr.roughnessMap.dispose();
       lightTex.dispose();
       darkTex.dispose();
       filesTex.dispose();

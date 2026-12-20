@@ -64,8 +64,8 @@ function createThemedEnvironmentScene(theme: EnvironmentTheme): THREE.Scene {
   const p = palettes[theme];
   envScene.background = new THREE.Color(p.bg);
 
-  // Soft hemispherical ambient box
-  const hemi = new THREE.HemisphereLight(p.zenith, p.ground, 1.35);
+  // Soft hemispherical ambient box calibrated for rich shadow contrast
+  const hemi = new THREE.HemisphereLight(p.zenith, p.ground, 0.85);
   envScene.add(hemi);
 
   // Sculpted reflection light panels for glossy / metallic specular highlights
@@ -94,9 +94,10 @@ function createThemedEnvironmentScene(theme: EnvironmentTheme): THREE.Scene {
   rimPanel.lookAt(0, 0, 0);
   envScene.add(rimPanel);
 
+  const overheadColor = new THREE.Color(p.key).multiplyScalar(0.65);
   const overheadStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(20, 4),
-    new THREE.MeshBasicMaterial({ color: p.key, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(18, 3.6),
+    new THREE.MeshBasicMaterial({ color: overheadColor, side: THREE.DoubleSide })
   );
   overheadStrip.position.set(0, 16, 0);
   overheadStrip.rotation.x = Math.PI * 0.5;
@@ -145,6 +146,7 @@ export function createStudioScene(
     fogExp2?: number;
     exposure?: number;
     envTheme?: EnvironmentTheme;
+    envIntensity?: number;
     bloom?: boolean | BloomOptions;
     shadows?: boolean;
   }
@@ -184,6 +186,7 @@ export function createStudioScene(
   const envScene = createThemedEnvironmentScene(options.envTheme ?? 'studio');
   const envTex = pmremGenerator.fromScene(envScene, 0.04).texture;
   scene.environment = envTex;
+  scene.environmentIntensity = options.envIntensity ?? 0.68;
   disposeObject3D(envScene);
   if (typeof (envScene as { dispose?: () => void }).dispose === 'function') {
     (envScene as { dispose: () => void }).dispose();

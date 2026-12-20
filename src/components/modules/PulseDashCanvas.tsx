@@ -11,7 +11,11 @@ import {
 } from '../../engines/pulse-dash/engine';
 import { Lock } from 'lucide-react';
 import { soundEngine } from '../../utils/audio';
-import { loadProgression, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createSkyGradientDome } from '../../utils/threeMaterials';
 import {
   createAirfoilWingGeometry,
@@ -739,11 +743,17 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
     let lastMode: 'cube' | 'ship' = 'cube';
     let beatPulse = 0;
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt) => {
       let s = stateRef.current;
 
       if (phaseRef.current === 'active' && !s.completed) {
-        const ev = stepPulseDash(s, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        const ev = stepPulseDash(s, simDt, {
           held: heldRef.current,
           justPressed: justPressedRef.current,
         });
@@ -880,6 +890,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
 
     return () => {
       stopLoop();
+      unsubTempo();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

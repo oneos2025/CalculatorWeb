@@ -606,16 +606,16 @@ export function createTurfPBRTextures(
   const roughs = new Float32Array(s * s);
 
   for (let y = 0; y < s; y++) {
-    const stripe = (Math.floor(y / 32) % 2) === 0 ? 1 : 0.91;
+    const stripe = (Math.floor(y / 32) % 2) === 0 ? 1 : 0.965;
     for (let x = 0; x < s; x++) {
       const i = y * s + x;
       const tuft = fbmTileable(x, y, s, 3, 12);
       const blade = hash2d(x, y);
       const h = tuft * 0.55 + blade * 0.45;
       const idx = i * 4;
-      img.data[idx] = Math.min(255, (28 + h * 18) * stripe);
-      img.data[idx + 1] = Math.min(255, (108 + h * 34) * stripe);
-      img.data[idx + 2] = Math.min(255, (52 + h * 18) * stripe);
+      img.data[idx] = Math.min(255, (34 + h * 20) * stripe);
+      img.data[idx + 1] = Math.min(255, (104 + h * 30) * stripe);
+      img.data[idx + 2] = Math.min(255, (48 + h * 16) * stripe);
       img.data[idx + 3] = 255;
 
       heights[i] = h;

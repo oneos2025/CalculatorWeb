@@ -88,7 +88,11 @@ export interface RivalCar {
   lap: number;
 }
 
+export type ApexTrackPackId = 'grand-prix-day' | 'grand-prix-night';
+export const APEX_NIGHT_UNLOCK_PTS = 750;
+
 export interface ApexCircuitState {
+  trackPack: ApexTrackPackId;
   worldWidth: number;
   worldHeight: number;
   totalLaps: number;
@@ -301,12 +305,13 @@ const RIVAL_ROSTER: {
   { name: 'Pulse', primaryColor: 0xa855f7, accentColor: 0xf0abfc, cssColor: '#C084FC', baseSpeed: 266, gridDistOffset: 80, lane: -28 },
 ];
 
-export function createApexCircuitState(): ApexCircuitState {
+export function createApexCircuitState(trackPack: ApexTrackPackId = 'grand-prix-day'): ApexCircuitState {
   // Spawn on starting grid behind Start/Finish gantry facing east
   const startSeg = TRACK_POINTS.length - 10;
   const startPt = TRACK_POINTS[startSeg];
   const startAngle = getTrackTangent(startSeg);
   const startDist = TRACK_DATA.cumDist[startSeg];
+  const rivalSpeedBonus = trackPack === 'grand-prix-night' ? 26 : 0;
 
   const boostPadIndices = [
     30,
@@ -358,7 +363,7 @@ export function createApexCircuitState(): ApexCircuitState {
       dist: rDist,
       laneOffset: spec.lane,
       targetLane: spec.lane,
-      baseSpeed: spec.baseSpeed,
+      baseSpeed: spec.baseSpeed + rivalSpeedBonus,
       speed: 0,
       x: pt.x + nx * spec.lane,
       y: pt.y + ny * spec.lane,
@@ -369,6 +374,7 @@ export function createApexCircuitState(): ApexCircuitState {
   });
 
   return {
+    trackPack,
     worldWidth: WORLD_WIDTH,
     worldHeight: WORLD_HEIGHT,
     totalLaps: TOTAL_LAPS,
@@ -865,8 +871,12 @@ export function stepApexCircuit(state: ApexCircuitState, rawDt: number, input: A
   return events;
 }
 
-export function calculateRaceScore(totalTimeSeconds: number): number {
-  return Math.max(100, Math.round(120000 / Math.max(12, totalTimeSeconds)));
+export function calculateRaceScore(
+  totalTimeSeconds: number,
+  trackPack: ApexTrackPackId = 'grand-prix-day'
+): number {
+  const base = Math.max(100, Math.round(120000 / Math.max(12, totalTimeSeconds)));
+  return trackPack === 'grand-prix-night' ? Math.round(base * 1.25) : base;
 }
 
 export function formatRaceTime(seconds: number): string {

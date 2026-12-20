@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  APEX_BUMPERS,
   calculateDriftScore,
   createDriftRinkState,
   RINK_HALF_L,
@@ -81,5 +82,24 @@ describe('Drift Rink 3D engine', () => {
       stepDriftRink(s, 0.016, {});
     }
     assert.ok(s.p2.x > startX + 0.5);
+  });
+
+  it('deflects puck off Apex Arena bumpers and awards 1.25x score bonus', () => {
+    const std = createDriftRinkState('ai-master', 'standard');
+    const apex = createDriftRinkState('ai-master', 'apex-arena');
+    const b = APEX_BUMPERS[0];
+    apex.puck.x = b.x + b.radius + apex.puck.radius - 0.05;
+    apex.puck.z = b.z;
+    apex.puck.vx = -22;
+    apex.puck.vz = 0;
+    stepDriftRink(apex, 0.016, {});
+    assert.ok(apex.puck.vx > 0);
+    assert.ok(apex.events.some((e) => e.type === 'bumper_hit'));
+
+    std.score1 = 7;
+    std.winner = 1;
+    apex.score1 = 7;
+    apex.winner = 1;
+    assert.ok(calculateDriftScore(apex) > calculateDriftScore(std));
   });
 });

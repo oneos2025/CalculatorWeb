@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { AuthModal } from './components/AuthModal';
 import { CalculatorView } from './components/CalculatorView';
 import { ModuleShell, RunOutcome, ShellPhase } from './components/ModuleShell';
+import { QuickSwitcherModal } from './components/QuickSwitcherModal';
 import { ApexCircuitCanvas } from './components/modules/ApexCircuitCanvas';
 import { BubbleShooterCanvas } from './components/modules/BubbleShooterCanvas';
 import { CinderLeapCanvas } from './components/modules/CinderLeapCanvas';
@@ -25,6 +26,13 @@ import {
 } from './utils/cloudSync';
 import { retainGamepadBridge } from './utils/gamepad';
 import {
+  HubPrefs,
+  loadHubPrefs,
+  recordRecentModule,
+  saveHubPrefs,
+  toggleFavorite,
+} from './utils/hubPrefs';
+import {
   clearModuleRecords,
   loadModuleRecords,
   ModuleId,
@@ -42,6 +50,7 @@ import {
   ProgressionState,
   ProgressionUpdateResult,
   saveProgression,
+  subscribeProgression,
   StudioModifierId,
   StudioThemeId,
 } from './utils/progression';
@@ -66,6 +75,7 @@ const SolarisTable3D = lazy(() => import('./components/modules/SolarisTable3D').
 const StrataBreaker3D = lazy(() => import('./components/modules/StrataBreaker3D').then((m) => ({ default: m.StrataBreaker3D })));
 const AetherRelay3D = lazy(() => import('./components/modules/AetherRelay3D').then((m) => ({ default: m.AetherRelay3D })));
 const DriftRink3D = lazy(() => import('./components/modules/DriftRink3D').then((m) => ({ default: m.DriftRink3D })));
+const DuskArchery3D = lazy(() => import('./components/modules/DuskArchery3D').then((m) => ({ default: m.DuskArchery3D })));
 
 interface ActiveSession {
   moduleId: ModuleId;
@@ -99,15 +109,39 @@ function getInitialSessionFromUrl(): ActiveSession | null {
 export default function App() {
   const [records, setRecords] = useState<ModuleRecords>(() => loadModuleRecords());
   const [progression, setProgression] = useState<ProgressionState>(() => loadProgression());
+  const [hubPrefs, setHubPrefs] = useState<HubPrefs>(() => loadHubPrefs());
   const [session, setSession] = useState<ActiveSession | null>(() => getInitialSessionFromUrl());
   const [hubOpen, setHubOpen] = useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [user, setUser] = useState<User | null>(auth.currentUser);
   const [authBusy, setAuthBusy] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSwitcherOpen((prev) => !prev);
+      }
+    };
+    const onOpenEvent = () => setQuickSwitcherOpen(true);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('studio:quick-switcher', onOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('studio:quick-switcher', onOpenEvent);
+    };
+  }, []);
+
+  useEffect(() => {
     applyStudioAccentTheme(progression.selectedThemeId);
   }, [progression.selectedThemeId]);
+
+  useEffect(() => {
+    return subscribeProgression((next) => {
+      setProgression(next);
+    });
+  }, []);
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (nextUser) => {
@@ -177,11 +211,29 @@ export default function App() {
   }, []);
 
   const handleLaunchModule = useCallback((moduleId: ModuleId, autostart = false) => {
+    setHubPrefs((prev) => {
+      const next = recordRecentModule(prev, moduleId);
+      saveHubPrefs(next);
+      return next;
+    });
     setSession({ moduleId, autostart, roomCode: null, pairRoomId: null });
+  }, []);
+
+  const handleToggleFavorite = useCallback((moduleId: ModuleId) => {
+    setHubPrefs((prev) => {
+      const next = toggleFavorite(prev, moduleId);
+      saveHubPrefs(next);
+      return next;
+    });
   }, []);
 
   const handleLaunchSharedRoom = useCallback(
     (moduleId: ModuleId, roomCode: string, mode: 'board' | 'turn_2p' | 'score_duel') => {
+      setHubPrefs((prev) => {
+        const next = recordRecentModule(prev, moduleId);
+        saveHubPrefs(next);
+        return next;
+      });
       if (mode === 'board' || mode === 'turn_2p') {
         setSession({ moduleId, autostart: true, roomCode, pairRoomId: null });
       } else {
@@ -453,6 +505,12 @@ export default function App() {
                     <DriftRink3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
                   </Suspense>
                 );
+              case 'dusk-archery':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <DuskArchery3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
             }
           }}
         />
@@ -460,11 +518,14 @@ export default function App() {
         <StudioHubView
           records={records}
           progression={progression}
+          favoriteIds={hubPrefs.favoriteIds}
+          recentIds={hubPrefs.recentIds}
           user={user}
           authBusy={authBusy}
           onSignIn={handleOpenSignIn}
           onSignOut={handleSignOut}
           onLaunchModule={handleLaunchModule}
+          onToggleFavorite={handleToggleFavorite}
           onLaunchSharedRoom={handleLaunchSharedRoom}
           onSelectTheme={handleSelectStudioTheme}
           onSelectModifier={handleSelectStudioModifier}
@@ -482,6 +543,15 @@ export default function App() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
+      />
+
+      <QuickSwitcherModal
+        open={quickSwitcherOpen}
+        records={records}
+        onClose={() => setQuickSwitcherOpen(false)}
+        onLaunchModule={handleLaunchModule}
+        onOpenHub={handleOpenStudioHub}
+        onOpenCalculator={handleExitToCalculator}
       />
     </>
   );

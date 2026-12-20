@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createCanvasTexture,
@@ -825,7 +826,12 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
 
     const camTarget = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
 
       if (phaseRef.current === 'title') {
@@ -833,7 +839,7 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
         const ts = sampleAtDist(elapsed * 22);
         playerBuggy.group.position.set(ts.x, 0.04, ts.z);
         playerBuggy.group.rotation.y = Math.atan2(ts.tx, ts.tz);
-        for (const w of playerBuggy.wheels) w.rotation.x += dt * 16;
+        for (const w of playerBuggy.wheels) w.rotation.x += rawDt * 16;
         camera.position.set(ts.x - ts.tx * 9 + Math.cos(a) * 2.5, 4.2, ts.z - ts.tz * 9 + Math.sin(a) * 2.5);
         camera.lookAt(ts.x, 0.9, ts.z);
         skyDome.position.copy(camera.position);
@@ -845,6 +851,8 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       raceTime += dt;
       const vi = vInputRef.current;
@@ -1005,6 +1013,7 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

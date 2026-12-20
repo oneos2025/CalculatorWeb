@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -754,7 +755,12 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
     const fwdVec = new THREE.Vector3();
     const camTarget = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(oceanMat, elapsed);
       updateShaderTime(skyDome.material, elapsed);
 
@@ -762,7 +768,7 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
         const a = elapsed * 0.35;
         playerModel.group.position.set(Math.cos(a) * 32, 19 + Math.sin(elapsed * 1.8) * 1.1, Math.sin(a) * 32);
         playerModel.group.rotation.set(0.06, -a, 0.38);
-        playerModel.prop.rotation.z += dt * 36;
+        playerModel.prop.rotation.z += rawDt * 36;
         camera.position.set(Math.cos(a - 0.35) * 44, 24, Math.sin(a - 0.35) * 44);
         camera.lookAt(playerModel.group.position);
         skyDome.position.copy(camera.position);
@@ -774,6 +780,8 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       // Controls
       const vIn = virtualInputRef.current;
@@ -1044,6 +1052,7 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

@@ -8,6 +8,7 @@ import {
   stepCinderLeap,
 } from '../../engines/cinder-leap/engine';
 import { soundEngine } from '../../utils/audio';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import { createSkyGradientDome, createStoneMasonryTextures } from '../../utils/threeMaterials';
 import { createBeveledBox, createMountainRing, updateShaderTime } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
@@ -544,11 +545,17 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     window.addEventListener('blur', clearInputs);
     document.addEventListener('visibilitychange', clearInputs);
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt) => {
       const s = stateRef.current;
 
       if (phaseRef.current === 'active' && !s.ended) {
-        const ev = stepCinderLeap(s, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        const ev = stepCinderLeap(s, simDt, {
           jumpHeld: jumpHeldRef.current,
           jumpJustPressed: jumpJustPressedRef.current,
           jumpJustReleased: jumpJustReleasedRef.current,
@@ -746,6 +753,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
 
     return () => {
       stopLoop();
+      unsubTempo();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);

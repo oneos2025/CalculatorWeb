@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createCorduroySnowTextures,
@@ -594,7 +595,12 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
     const camWorldTarget = new THREE.Vector3();
     const skierWorldPos = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
 
       if (phaseRef.current === 'title') {
@@ -612,7 +618,8 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
         return;
       }
 
-      raceTime += dt;
+      const dt = Math.min(0.065, rawDt * tempoScale);
+      raceTime += rawDt;
       const vi = vInputRef.current;
       const gp = getGamepadInput();
       let steer = vi.steer + (gp.connected ? gp.lx : 0);
@@ -710,6 +717,7 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

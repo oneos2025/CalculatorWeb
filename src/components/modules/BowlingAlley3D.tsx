@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
+import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
+import {
+  getCabinetFinish,
+  isExtraEquipped,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+
+const VIP_LOUNGE_UNLOCK_PTS = 950;
 import {
   addThreePointLighting,
   createMapleLaneTextures,
@@ -58,6 +67,27 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
   const [playerCount, setPlayerCount] = useState<1 | 2>(1);
   const playerCountRef = useRef<1 | 2>(playerCount);
   playerCountRef.current = playerCount;
+  const [vipUnlocked, setVipUnlocked] = useState(() => loadProgression().xp >= VIP_LOUNGE_UNLOCK_PTS);
+  const [vipLounge, setVipLounge] = useState(false);
+  const vipLoungeRef = useRef(false);
+  const applyVipRef = useRef<((enabled: boolean) => void) | null>(null);
+
+  useEffect(() => {
+    return subscribeProgression((prog) => {
+      setVipUnlocked(prog.xp >= VIP_LOUNGE_UNLOCK_PTS);
+    });
+  }, []);
+
+  const handleToggleVip = () => {
+    if (!vipUnlocked) return;
+    setVipLounge((prev) => {
+      const next = !prev;
+      vipLoungeRef.current = next;
+      applyVipRef.current?.(next);
+      soundEngine.play('click');
+      return next;
+    });
+  };
 
   const [hud, setHud] = useState({
     frame: 1,
@@ -73,6 +103,10 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
     rolling: false,
   });
 
+  useEffect(() => {
+    publishActiveProgress(hud.score);
+  }, [hud.score]);
+
   const actionRef = useRef<{ moveX: (dx: number) => void; spinHook: (ds: number) => void; bowl: (pwr: number) => void }>({
     moveX: () => {},
     spinHook: () => {},
@@ -82,6 +116,7 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
+    resetActiveProgress();
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b0e18,
@@ -121,9 +156,10 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
 
     const laneW = 2.6;
     const laneLen = 30;
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
     const { map: mapleMap, bumpMap: mapleBump } = createMapleLaneTextures(maxAnisotropy);
     const woodDeckPbr = createWoodPBRTextures('#533018', '#2f190a', maxAnisotropy, 2, 6);
-    const wallPanelPbr = createWoodPBRTextures('#311d11', '#1c0f08', maxAnisotropy, 4, 2);
+    let wallPanelPbr = createWoodPBRTextures(initialFinish.woodBaseHex, initialFinish.woodStreakHex, maxAnisotropy, 4, 2);
     const metalPbr = createMetalPBRTextures('#334155', maxAnisotropy, 2, 2);
 
     // Polished 39-board maple lane with target chevrons & foul line
@@ -173,9 +209,9 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
       metalness: 0.75,
     });
     const neonMat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x06b6d4,
-      emissiveIntensity: 1.25,
+      color: initialFinish.glowHex,
+      emissive: initialFinish.glowHex,
+      emissiveIntensity: 1.15,
       roughness: 0.2,
     });
     const wallSideMat = new THREE.MeshStandardMaterial({
@@ -236,7 +272,40 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
       normalMap: wallPanelPbr.normalMap,
       normalScale: new THREE.Vector2(0.24, 0.24),
       roughnessMap: wallPanelPbr.roughnessMap,
+      color: initialFinish.trimTintHex,
       roughness: 0.72,
+    });
+    const applyVipLook = (enabled: boolean) => {
+      const f = getCabinetFinish(loadProgression().selectedThemeId);
+      pinSpot.color.setHex(enabled ? 0xfcd34d : 0xffedd5);
+      pinSpot.intensity = enabled ? 32 : 22;
+      approachLight.color.setHex(enabled ? 0xf59e0b : 0x38bdf8);
+      approachLight.intensity = enabled ? 18 : 12;
+      gutterMat.color.setHex(enabled ? 0x6b5322 : 0x161b28);
+      neonMat.color.setHex(enabled ? 0xfbbf24 : f.glowHex);
+      neonMat.emissive.setHex(enabled ? 0xd97706 : f.glowHex);
+      magentaNeonMat.color.setHex(enabled ? 0xfb7185 : 0xf472b6);
+      magentaNeonMat.emissive.setHex(enabled ? 0xbe123c : 0xdb2777);
+    };
+    applyVipRef.current = applyVipLook;
+    applyVipLook(vipLoungeRef.current);
+
+    const unsubTheme = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      const nextWall = createWoodPBRTextures(f.woodBaseHex, f.woodStreakHex, maxAnisotropy, 4, 2);
+      wainscotMat.map = nextWall.map;
+      wainscotMat.normalMap = nextWall.normalMap;
+      wainscotMat.roughnessMap = nextWall.roughnessMap;
+      wainscotMat.color.setHex(f.trimTintHex);
+      wainscotMat.needsUpdate = true;
+      wallPanelPbr.map.dispose();
+      wallPanelPbr.normalMap.dispose();
+      wallPanelPbr.roughnessMap.dispose();
+      wallPanelPbr = nextWall;
+      if (!vipLoungeRef.current) {
+        neonMat.color.setHex(f.glowHex);
+        neonMat.emissive.setHex(f.glowHex);
+      }
     });
     const acousticWallMat = new THREE.MeshStandardMaterial({ color: 0x131926, roughness: 0.85, metalness: 0.1 });
     for (const side of [-1, 1]) {
@@ -373,17 +442,41 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
       });
     }
 
-    // Marbled Bowling Ball with finger grip sockets
+    // Marbled Bowling Ball with finger grip sockets (or glowing Meteor Core Vault extra!)
     const ballR = 0.26;
+    const initMeteor = isExtraEquipped(loadProgression(), 'ball-meteor');
+    const ballMat = new THREE.MeshPhysicalMaterial({
+      color: initMeteor ? 0xd97706 : 0x0f172a,
+      emissive: initMeteor ? 0xb45309 : 0x000000,
+      emissiveIntensity: initMeteor ? 0.65 : 0,
+      roughness: initMeteor ? 0.22 : 0.1,
+      metalness: initMeteor ? 0.6 : 0.35,
+      clearcoat: 1.0,
+    });
     const ballMesh = new THREE.Mesh(
       new THREE.SphereGeometry(ballR, 24, 20),
-      new THREE.MeshPhysicalMaterial({ color: 0x0f172a, roughness: 0.1, metalness: 0.35, clearcoat: 1.0 })
+      ballMat
     );
     ballMesh.castShadow = !isSoftwareGl;
+    const stripeBallMat = new THREE.MeshStandardMaterial({
+      color: initMeteor ? 0xfef08a : 0xf59e0b,
+      emissive: initMeteor ? 0xf59e0b : 0xd97706,
+      emissiveIntensity: initMeteor ? 1.8 : 0.45,
+    });
     const stripeBall = new THREE.Mesh(
       new THREE.TorusGeometry(ballR * 0.99, 0.025, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.45 })
+      stripeBallMat
     );
+    const unsubBallExtra = subscribeProgression((prog) => {
+      const m = isExtraEquipped(prog, 'ball-meteor');
+      ballMat.color.setHex(m ? 0xd97706 : 0x0f172a);
+      ballMat.emissive.setHex(m ? 0xb45309 : 0x000000);
+      ballMat.emissiveIntensity = m ? 0.65 : 0;
+      ballMat.metalness = m ? 0.6 : 0.35;
+      stripeBallMat.color.setHex(m ? 0xfef08a : 0xf59e0b);
+      stripeBallMat.emissive.setHex(m ? 0xf59e0b : 0xd97706);
+      stripeBallMat.emissiveIntensity = m ? 1.8 : 0.45;
+    });
     const holeMat = new THREE.MeshBasicMaterial({ color: 0x020408 });
     const fingerGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.03, 10);
     for (const [fx, fy, fz] of [
@@ -770,6 +863,11 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
     });
 
     return () => {
+      unsubTheme();
+      unsubBallExtra();
+      wallPanelPbr.map.dispose();
+      wallPanelPbr.normalMap.dispose();
+      wallPanelPbr.roughnessMap.dispose();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
@@ -824,6 +922,22 @@ export function BowlingAlley3D({ phase, runId, onSessionEnd }: BowlingAlley3DPro
                 }`}
               >
                 Local 2-Seat
+              </button>
+              <div className="h-4 w-px bg-white/10 mx-0.5" />
+              <button
+                type="button"
+                disabled={!vipUnlocked}
+                title={vipUnlocked ? 'Toggle champagne-gold & obsidian VIP Lounge alley' : `Unlocks at ${VIP_LOUNGE_UNLOCK_PTS} pts`}
+                onClick={handleToggleVip}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+                  vipLounge
+                    ? 'bg-amber-400 text-[#0A0D13] cursor-pointer'
+                    : vipUnlocked
+                    ? 'text-amber-300 hover:bg-white/10 cursor-pointer'
+                    : 'text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {vipUnlocked ? (vipLounge ? 'VIP On' : 'VIP Lounge') : `VIP (${VIP_LOUNGE_UNLOCK_PTS})`}
               </button>
             </div>
           </div>

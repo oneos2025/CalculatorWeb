@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
+import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
+import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -103,6 +105,9 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
   onSessionEndRef.current = onSessionEnd;
 
   const [hud, setHud] = useState({ score: 0, layers: 0, level: 1 });
+  useEffect(() => {
+    publishActiveProgress(hud.score);
+  }, [hud.score]);
   const cmdRef = useRef<{
     move: (dx: number, dz: number) => void;
     rotateY: () => void;
@@ -120,6 +125,7 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
+    resetActiveProgress();
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x070a12,
@@ -174,14 +180,24 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     gridTop.receiveShadow = true;
     scene.add(gridTop);
 
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.24, metalness: 0.9 });
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: initialFinish.metalHex,
+      roughness: 0.24,
+      metalness: 0.9,
+    });
     const darkMetalMat = new THREE.MeshStandardMaterial({
       map: metalPbr.map,
       normalMap: metalPbr.normalMap,
       roughnessMap: metalPbr.roughnessMap,
-      color: 0x1e293b,
+      color: initialFinish.trimTintHex,
       roughness: 0.46,
       metalness: 0.68,
+    });
+    const unsubFinish = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      brassMat.color.setHex(f.metalHex);
+      darkMetalMat.color.setHex(f.trimTintHex);
     });
     const plinthTrim = new THREE.Mesh(
       createBeveledBox(GRID_W + 0.88, 0.18, GRID_D + 0.88, 0.06, 2),
@@ -635,6 +651,7 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     });
 
     return () => {
+      unsubFinish();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

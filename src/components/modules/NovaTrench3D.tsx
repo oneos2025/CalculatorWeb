@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -575,7 +576,12 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
 
     const camScratch = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       reactorHalo.rotation.z = elapsed * 0.65;
       reactorHalo2.rotation.z = -elapsed * 0.45;
@@ -598,6 +604,8 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       const vi = vInRef.current;
       const gp = getGamepadInput();
@@ -751,6 +759,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

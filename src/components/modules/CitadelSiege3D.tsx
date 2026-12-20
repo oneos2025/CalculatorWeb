@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { soundEngine } from '../../utils/audio';
 import { triggerGamepadRumble } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createGridTileTexture,
@@ -1003,7 +1004,12 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
       });
     };
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       updateShaderTime(moatMat, elapsed);
       keepCrystal.rotation.y = elapsed * 1.4;
@@ -1013,6 +1019,8 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       if (meteorCd > 0) meteorCd = Math.max(0, meteorCd - dt);
       if (freezeCd > 0) freezeCd = Math.max(0, freezeCd - dt);
@@ -1261,6 +1269,7 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       controls.dispose();

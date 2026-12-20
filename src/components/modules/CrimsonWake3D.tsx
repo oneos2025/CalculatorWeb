@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -521,12 +522,17 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
 
     const camTarget = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       updateShaderTime(oceanMat, elapsed);
       for (let i = 0; i < mines.length; i++) {
         mines[i].mesh.position.y = 0.32 + Math.sin(elapsed * 2.5 + i) * 0.18;
-        mines[i].mesh.rotation.y += dt * 0.8;
+        mines[i].mesh.rotation.y += rawDt * 0.8;
       }
 
       if (phaseRef.current === 'title') {
@@ -545,7 +551,8 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
         return;
       }
 
-      raceTime += dt;
+      const dt = Math.min(0.065, rawDt * tempoScale);
+      raceTime += rawDt;
       stunTimer = Math.max(0, stunTimer - dt);
       const vi = vInRef.current;
       const gp = getGamepadInput();
@@ -658,6 +665,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

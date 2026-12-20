@@ -5,6 +5,7 @@ import {
   Award,
   Check,
   CloudCheck,
+  Coins,
   Gamepad2,
   Link2,
   Lock,
@@ -17,7 +18,9 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Shuffle,
   Sparkles,
+  Star,
   Sun,
   Swords,
   Target,
@@ -58,6 +61,8 @@ import {
   inspectRoomByCode,
   UnifiedDirectoryItem,
 } from '../utils/roomService';
+import { StudioAvatar } from './StudioAvatar';
+import { StudioVaultModal } from './StudioVaultModal';
 import { useTheme } from '../utils/theme';
 import { BenchmarksContent, BenchmarksModal } from './BenchmarksModal';
 import { ControllerModal } from './ControllerModal';
@@ -66,11 +71,14 @@ import { ModuleCoverArt } from './ModuleCoverArt';
 interface StudioHubViewProps {
   records: ModuleRecords;
   progression: ProgressionState;
+  favoriteIds: ModuleId[];
+  recentIds: ModuleId[];
   user: User | null;
   authBusy: boolean;
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onLaunchModule: (moduleId: ModuleId, autostart?: boolean) => void;
+  onToggleFavorite: (moduleId: ModuleId) => void;
   onLaunchSharedRoom: (
     moduleId: ModuleId,
     roomCode: string,
@@ -82,8 +90,11 @@ interface StudioHubViewProps {
   onBackToCalculator: () => void;
 }
 
-const CATEGORIES: ('All' | 'Rooms' | ModuleCategory)[] = [
+type CategoryFilter = 'All' | 'Favorites' | 'Rooms' | ModuleCategory;
+
+const CATEGORIES: CategoryFilter[] = [
   'All',
+  'Favorites',
   'Rooms',
   'Action',
   'Kinetic',
@@ -133,19 +144,23 @@ function getBestMetricText(moduleId: ModuleId, records: ModuleRecords): string {
 export function StudioHubView({
   records,
   progression,
+  favoriteIds,
+  recentIds,
   user,
   authBusy,
   onSignIn,
   onSignOut,
   onLaunchModule,
+  onToggleFavorite,
   onLaunchSharedRoom,
   onSelectTheme,
   onSelectModifier,
   onResetRecords,
   onBackToCalculator,
 }: StudioHubViewProps) {
-  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Rooms' | ModuleCategory>('All');
+  const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'featured' | 'title' | 'best' | 'runs' | 'recent'>('featured');
   const [benchmarkModuleId, setBenchmarkModuleId] = useState<ModuleId>('pulse-dash');
   const [modalModuleId, setModalModuleId] = useState<ModuleId | null>(null);
   const [controllerModalOpen, setControllerModalOpen] = useState(false);
@@ -154,6 +169,7 @@ export function StudioHubView({
   const [navActive, setNavActive] = useState(false);
   const [musicEnabled, setMusicEnabled] = useState(() => soundEngine.isMusicEnabled());
   const [showMilestones, setShowMilestones] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
 
   // Rooms Directory state
   const [directoryRooms, setDirectoryRooms] = useState<UnifiedDirectoryItem[]>([]);
@@ -271,12 +287,23 @@ export function StudioHubView({
   const featuredModule: ModuleMeta =
     MODULES_CATALOG.find((m) => m.id === 'pulse-dash') ?? MODULES_CATALOG[0];
 
+  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const recentModules = useMemo(
+    () =>
+      recentIds
+        .map((id) => getModuleById(id))
+        .filter((m): m is ModuleMeta => m !== undefined),
+    [recentIds]
+  );
+
   const filteredModules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return MODULES_CATALOG.filter((m) => {
+    const list = MODULES_CATALOG.filter((m) => {
       const catMatch =
         selectedCategory === 'All'
           ? true
+          : selectedCategory === 'Favorites'
+          ? favoriteSet.has(m.id)
           : selectedCategory === 'Rooms'
           ? SHARED_ROOM_MODULE_IDS.has(m.id)
           : m.category === selectedCategory;
@@ -288,7 +315,37 @@ export function StudioHubView({
         m.seats.toLowerCase().includes(q);
       return catMatch && textMatch;
     });
-  }, [selectedCategory, searchQuery]);
+
+    if (sortBy === 'featured') return list;
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'title') {
+        return a.title.localeCompare(b.title);
+      }
+      if (sortBy === 'runs') {
+        const diff = (records[b.id]?.runs ?? 0) - (records[a.id]?.runs ?? 0);
+        return diff !== 0 ? diff : a.title.localeCompare(b.title);
+      }
+      if (sortBy === 'recent') {
+        const ia = recentIds.indexOf(a.id);
+        const ib = recentIds.indexOf(b.id);
+        const ra = ia === -1 ? Number.MAX_SAFE_INTEGER : ia;
+        const rb = ib === -1 ? Number.MAX_SAFE_INTEGER : ib;
+        return ra !== rb ? ra - rb : a.title.localeCompare(b.title);
+      }
+      // best
+      const aTimed = TIMED_MODULES.has(a.id);
+      const bTimed = TIMED_MODULES.has(b.id);
+      if (aTimed !== bTimed) return aTimed ? 1 : -1;
+      if (aTimed && bTimed) {
+        const ta = records[a.id]?.bestTimeMs ?? Number.MAX_SAFE_INTEGER;
+        const tb = records[b.id]?.bestTimeMs ?? Number.MAX_SAFE_INTEGER;
+        return ta !== tb ? ta - tb : a.title.localeCompare(b.title);
+      }
+      const diff = (records[b.id]?.bestValue ?? 0) - (records[a.id]?.bestValue ?? 0);
+      return diff !== 0 ? diff : a.title.localeCompare(b.title);
+    });
+  }, [selectedCategory, searchQuery, favoriteSet, sortBy, records, recentIds]);
 
   useEffect(() => {
     setFocusedIndex((prev) =>
@@ -480,6 +537,17 @@ export function StudioHubView({
 
             <button
               type="button"
+              onClick={() => window.dispatchEvent(new Event('studio:quick-switcher'))}
+              aria-label="Quick module switcher (Ctrl+K)"
+              title="Quick Switcher (Ctrl+K)"
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 sm:h-10 px-2.5 rounded-lg border bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-300 text-xs font-medium shrink-0 cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="font-mono text-[10px] opacity-80">Ctrl+K</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMusicEnabled(soundEngine.toggleMusic())}
               aria-label={musicEnabled ? 'Disable ambient audio' : 'Enable ambient audio'}
               title={musicEnabled ? 'Audio Loop On' : 'Audio Loop Off'}
@@ -502,6 +570,23 @@ export function StudioHubView({
               className="w-9 h-9 sm:w-10 sm:h-10 bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-amber-300 rounded-lg inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
               {isDark ? <Sun className="w-4 h-4" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setVaultOpen(true)}
+              aria-label="Open Studio Vault & Avatars"
+              title="Studio Vault · Avatars, Frames & Extras"
+              data-testid="hub-vault-btn"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-10 pl-1.5 pr-2.5 rounded-lg border bg-amber-50 hover:bg-amber-100 border-amber-300/70 text-amber-900 dark:bg-amber-500/12 dark:hover:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-300 text-xs font-mono font-bold tabular-nums shrink-0 cursor-pointer"
+            >
+              <StudioAvatar
+                avatarId={progression.selectedAvatarId}
+                frameId={progression.selectedFrameId}
+                size="xs"
+              />
+              <Coins className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+              <span>{progression.coins.toLocaleString()}</span>
             </button>
 
             {user ? (
@@ -729,9 +814,19 @@ export function StudioHubView({
                   <Palette className="w-4 h-4 studio-accent-text" aria-hidden="true" />
                   <span>Studio Themes &amp; Cabinet Finishes</span>
                 </div>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Earn points from sessions to unlock accents and 3D wood &amp; metal cabinet finishes
-                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Earn points from sessions to unlock accents and 3D wood &amp; metal cabinet finishes
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVaultOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 text-xs font-semibold cursor-pointer"
+                  >
+                    <Coins className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Open Vault ({progression.coins.toLocaleString()})</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -795,7 +890,7 @@ export function StudioHubView({
                   <span>Studio Modifiers &amp; Stage Packs</span>
                 </div>
                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Active modifier scales non-timed index &amp; points · Master Stage Pack unlocks at 500 pts
+                  Active modifier scales tempo, index &amp; points · Stage Packs unlock at 500–950 pts
                 </span>
               </div>
 
@@ -833,22 +928,92 @@ export function StudioHubView({
                 })}
               </div>
 
-              <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  Master Stage Pack:{' '}
-                  <strong className="text-slate-900 dark:text-white">Pulse Dash — Obsidian Rift</strong>
-                </span>
-                <span
-                  className={
-                    progression.xp >= 500
-                      ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }
-                >
-                  {progression.xp >= 500
-                    ? 'Unlocked · Play in Pulse Dash'
-                    : `Unlocks at 500 pts (${Math.max(0, 500 - progression.xp)} pts away)`}
-                </span>
+              <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-white/5 space-y-1.5 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    Master Stage Pack:{' '}
+                    <strong className="text-slate-900 dark:text-white">Pulse Dash — Obsidian Rift</strong>
+                  </span>
+                  <span
+                    className={
+                      progression.xp >= 500
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }
+                  >
+                    {progression.xp >= 500
+                      ? 'Unlocked · Open in Pulse Dash'
+                      : `Unlocks at 500 pts (${Math.max(0, 500 - progression.xp)} pts away)`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    Master Arena Pack:{' '}
+                    <strong className="text-slate-900 dark:text-white">Drift Rink 3D — Apex Arena</strong>
+                  </span>
+                  <span
+                    className={
+                      progression.xp >= 650
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }
+                  >
+                    {progression.xp >= 650
+                      ? 'Unlocked · Dual gold bumpers & +25% index'
+                      : `Unlocks at 650 pts (${Math.max(0, 650 - progression.xp)} pts away)`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    Master Track Pack:{' '}
+                    <strong className="text-slate-900 dark:text-white">Apex Circuit — Grand Prix Night</strong>
+                  </span>
+                  <span
+                    className={
+                      progression.xp >= 750
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }
+                  >
+                    {progression.xp >= 750
+                      ? 'Unlocked · Floodlit rivals & +25% index'
+                      : `Unlocks at 750 pts (${Math.max(0, 750 - progression.xp)} pts away)`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    Master Range Pack:{' '}
+                    <strong className="text-slate-900 dark:text-white">Dusk Archery — Night Lantern Range</strong>
+                  </span>
+                  <span
+                    className={
+                      progression.xp >= 850
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }
+                  >
+                    {progression.xp >= 850
+                      ? 'Unlocked · Starlit lanterns & +25% index'
+                      : `Unlocks at 850 pts (${Math.max(0, 850 - progression.xp)} pts away)`}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-slate-600 dark:text-slate-300 font-medium">
+                    VIP Parlor Finish:{' '}
+                    <strong className="text-slate-900 dark:text-white">Billiards &amp; Bowling — VIP Lounge</strong>
+                  </span>
+                  <span
+                    className={
+                      progression.xp >= 950
+                        ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }
+                  >
+                    {progression.xp >= 950
+                      ? 'Unlocked · Burgundy felt & gold lanes'
+                      : `Unlocks at 950 pts (${Math.max(0, 950 - progression.xp)} pts away)`}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -907,7 +1072,7 @@ export function StudioHubView({
                   Rooms Directory
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-                  Open a live room for Grand Board or Four-Line, launch a Benchmark Pair on any of the 27 modules, or run Local 2-Seat mode.
+                  Open a live room for Grand Board or Four-Line, launch a Benchmark Pair on any of the {MODULES_CATALOG.length} modules, or run Local 2-Seat mode.
                 </p>
               </div>
 
@@ -1038,7 +1203,7 @@ export function StudioHubView({
                       Sign in for Live Shared Rooms &amp; Benchmark Pairs
                     </p>
                     <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mb-4">
-                      Open Grand Board or Four-Line rooms with invite links, or pair benchmarks across all 27 modules. Local 2-Seat works offline anytime.
+                      Open Grand Board or Four-Line rooms with invite links, or pair benchmarks across all {MODULES_CATALOG.length} modules. Local 2-Seat works offline anytime.
                     </p>
                     <button
                       type="button"
@@ -1142,7 +1307,7 @@ export function StudioHubView({
 
         {/* All Modules Catalog */}
         <section id="hub-catalog" className="scroll-mt-20 max-w-[1200px] mx-auto px-4 sm:px-6 py-10 sm:py-12">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200 dark:border-white/10 mb-8">
+          <div className="flex flex-col gap-4 pb-6 border-b border-slate-200 dark:border-white/10 mb-8">
             <div>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white mb-1">
                 All Modules
@@ -1152,11 +1317,11 @@ export function StudioHubView({
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div
                 role="tablist"
                 aria-label="Filter modules by category"
-                className="flex items-center gap-1 p-1 bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-lg overflow-x-auto"
+                className="flex items-center gap-1 p-1 bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-lg overflow-x-auto max-w-full"
               >
                 {CATEGORIES.map((cat) => {
                   const active = selectedCategory === cat;
@@ -1182,46 +1347,128 @@ export function StudioHubView({
                 })}
               </div>
 
-              <div className="relative">
-                <label htmlFor="hub-module-search" className="sr-only">
-                  Search modules
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 sm:flex-none">
+                  <label htmlFor="hub-module-search" className="sr-only">
+                    Search modules
+                  </label>
+                  <Search
+                    className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="hub-module-search"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setNavActive(false);
+                    }}
+                    placeholder="Search modules..."
+                    className="w-full sm:w-48 pl-9 pr-8 py-2 min-h-[40px] bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#131822] dark:border-white/15 rounded-lg text-xs dark:text-white dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                <label htmlFor="hub-module-sort" className="sr-only">
+                  Sort modules
                 </label>
-                <Search
-                  className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="hub-module-search"
-                  type="text"
-                  value={searchQuery}
+                <select
+                  id="hub-module-sort"
+                  aria-label="Sort modules"
+                  value={sortBy}
                   onChange={(e) => {
-                    setSearchQuery(e.target.value);
+                    setSortBy(e.target.value as 'featured' | 'title' | 'best' | 'runs' | 'recent');
                     setNavActive(false);
                   }}
-                  placeholder="Search modules..."
-                  className="w-full sm:w-52 pl-9 pr-8 py-2 min-h-[40px] bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 dark:bg-[#131822] dark:border-white/15 rounded-lg text-xs dark:text-white dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                )}
+                  className="px-3 py-2 min-h-[40px] bg-white border border-slate-300 text-slate-800 dark:bg-[#131822] dark:border-white/15 rounded-lg text-xs font-medium dark:text-slate-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400 cursor-pointer"
+                >
+                  <option value="featured">Featured</option>
+                  <option value="title">Title A–Z</option>
+                  <option value="best">Best Index</option>
+                  <option value="runs">Most Runs</option>
+                  <option value="recent">Recently Opened</option>
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pool = filteredModules.length > 0 ? filteredModules : MODULES_CATALOG;
+                    const pick = pool[Math.floor(Math.random() * pool.length)];
+                    if (pick) {
+                      onLaunchModule(pick.id, false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg border border-amber-400/50 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:bg-amber-500/15 dark:border-amber-400/40 dark:text-amber-200 dark:hover:bg-amber-500/25 text-xs font-semibold transition cursor-pointer shrink-0"
+                >
+                  <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Surprise Me</span>
+                </button>
               </div>
             </div>
           </div>
 
+          {recentModules.length > 0 && (
+            <div className="mb-8">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Recently Played
+                </h3>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  {recentModules.length} recent
+                </span>
+              </div>
+              <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+                {recentModules.map((rm) => (
+                  <button
+                    key={rm.id}
+                    type="button"
+                    onClick={() => onLaunchModule(rm.id, false)}
+                    className="group shrink-0 w-52 text-left bg-white border border-slate-200 hover:border-amber-500/70 dark:bg-[#131822] dark:border-white/10 dark:hover:border-amber-400/70 rounded-xl overflow-hidden transition-all cursor-pointer"
+                  >
+                    <div className="aspect-[16/9] w-full overflow-hidden bg-[#0E131D]">
+                      <ResilientArtwork
+                        src={rm.image}
+                        alt={`${rm.title} preview`}
+                        moduleId={rm.id}
+                        accentHex={rm.accentHex}
+                        className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="px-3 py-2">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {rm.title}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {rm.category} · {getBestMetricText(rm.id, records)}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {filteredModules.length === 0 ? (
             <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-6 py-14 text-center">
               <p className="text-base font-semibold text-slate-900 dark:text-white mb-1">
-                No modules match "{searchQuery}"
+                {selectedCategory === 'Favorites' && !searchQuery
+                  ? 'No favorite modules saved yet'
+                  : `No modules match "${searchQuery}"`}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
-                Clear the search or reset the category filter to view all {MODULES_CATALOG.length} modules.
+                {selectedCategory === 'Favorites' && !searchQuery
+                  ? 'Tap the star icon on any module card to pin it to your Favorites.'
+                  : `Clear the search or reset the category filter to view all ${MODULES_CATALOG.length} modules.`}
               </p>
               <button
                 type="button"
@@ -1264,6 +1511,29 @@ export function StudioHubView({
                         accentHex={mod.accentHex}
                         className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                       />
+                      <button
+                        type="button"
+                        aria-label={
+                          favoriteSet.has(mod.id)
+                            ? `Remove ${mod.title} from Favorites`
+                            : `Add ${mod.title} to Favorites`
+                        }
+                        aria-pressed={favoriteSet.has(mod.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleFavorite(mod.id);
+                        }}
+                        className="absolute top-2.5 right-2.5 w-8 h-8 rounded-lg bg-[#0A0D13]/75 hover:bg-[#0A0D13]/95 border border-white/15 flex items-center justify-center text-white transition-colors cursor-pointer"
+                      >
+                        <Star
+                          className={`w-4 h-4 ${
+                            favoriteSet.has(mod.id)
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-200'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
                     </div>
 
                     <div className="p-5 flex-1 flex flex-col">
@@ -1447,6 +1717,13 @@ export function StudioHubView({
       <ControllerModal
         open={controllerModalOpen}
         onClose={() => setControllerModalOpen(false)}
+      />
+
+      <StudioVaultModal
+        open={vaultOpen}
+        progression={progression}
+        onClose={() => setVaultOpen(false)}
+        onUpdateProgression={() => {}}
       />
     </div>
   );

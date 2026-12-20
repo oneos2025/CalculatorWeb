@@ -701,6 +701,8 @@ export function createFormulaCarGroup(options: FormulaCarOptions = {}): {
   allWheels: THREE.Object3D[];
   boostFlame: THREE.Mesh;
   brakeMat: THREE.MeshBasicMaterial | null;
+  bodyMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+  liveryMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
 } {
   const isGhost = Boolean(options.isGhost);
   const primaryHex = options.primaryColor ?? 0xf8fafc;
@@ -943,7 +945,7 @@ export function createFormulaCarGroup(options: FormulaCarOptions = {}): {
   boostFlame.visible = false;
   group.add(boostFlame);
 
-  return { group, frontWheels, allWheels, boostFlame, brakeMat };
+  return { group, frontWheels, allWheels, boostFlame, brakeMat, bodyMat, liveryMat };
 }
 
 /**

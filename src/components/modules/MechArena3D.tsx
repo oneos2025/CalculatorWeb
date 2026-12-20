@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -634,7 +635,12 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
 
     const camScratch = new THREE.Vector3();
 
-    const stopLoop = studio.startLoop((dt, elapsed) => {
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
+    const stopLoop = studio.startLoop((rawDt, elapsed) => {
       updateShaderTime(lavaMat, elapsed);
       updateShaderTime(skyDome.material, elapsed);
 
@@ -651,6 +657,8 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
         studio.render(camera);
         return;
       }
+
+      const dt = Math.min(0.065, rawDt * tempoScale);
 
       const vi = vInRef.current;
       const gp = getGamepadInput();
@@ -821,6 +829,7 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
     });
 
     return () => {
+      unsubTempo();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);

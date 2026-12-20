@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
+import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
+import {
+  getCabinetFinish,
+  isExtraEquipped,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+
+const VIP_LOUNGE_UNLOCK_PTS = 950;
 import {
   addThreePointLighting,
   createCanvasTexture,
@@ -86,6 +95,27 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
   const [vsMode, setVsMode] = useState<'ai' | 'local2p'>('ai');
   const vsModeRef = useRef<'ai' | 'local2p'>(vsMode);
   vsModeRef.current = vsMode;
+  const [vipUnlocked, setVipUnlocked] = useState(() => loadProgression().xp >= VIP_LOUNGE_UNLOCK_PTS);
+  const [vipLounge, setVipLounge] = useState(false);
+  const vipLoungeRef = useRef(false);
+  const applyVipRef = useRef<((enabled: boolean) => void) | null>(null);
+
+  useEffect(() => {
+    return subscribeProgression((prog) => {
+      setVipUnlocked(prog.xp >= VIP_LOUNGE_UNLOCK_PTS);
+    });
+  }, []);
+
+  const handleToggleVip = () => {
+    if (!vipUnlocked) return;
+    setVipLounge((prev) => {
+      const next = !prev;
+      vipLoungeRef.current = next;
+      applyVipRef.current?.(next);
+      soundEngine.play('click');
+      return next;
+    });
+  };
 
   const [hud, setHud] = useState({
     turn: 'Your Shot',
@@ -96,6 +126,10 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
     shotsTaken: 0,
   });
 
+  useEffect(() => {
+    publishActiveProgress(hud.potted * 100);
+  }, [hud.potted]);
+
   const strikeRef = useRef<{ adjust: (da: number) => void; strike: (p: number) => void }>({
     adjust: () => {},
     strike: () => {},
@@ -104,6 +138,7 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
+    resetActiveProgress();
 
     const studio = createStudioScene(mountEl, {
       backgroundColor: 0x0b0e14,
@@ -137,8 +172,9 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
     const halfL = 8.2;
     const ballR = 0.28;
 
-    const woodPbr = createWoodPBRTextures('#613218', '#331608', maxAnisotropy, 3, 1);
-    const floorWoodPbr = createWoodPBRTextures('#482a17', '#2b160a', maxAnisotropy, 4, 4);
+    const initialFinish = getCabinetFinish(loadProgression().selectedThemeId);
+    let woodPbr = createWoodPBRTextures(initialFinish.woodBaseHex, initialFinish.woodStreakHex, maxAnisotropy, 3, 1);
+    const floorWoodPbr = createWoodPBRTextures('#5c361e', '#331c0e', maxAnisotropy, 4, 4);
     const {
       map: feltMap,
       bumpMap: feltBump,
@@ -150,10 +186,12 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
       map: woodPbr.map,
       normalMap: woodPbr.normalMap,
       roughnessMap: woodPbr.roughnessMap,
-      roughness: 0.32,
-      metalness: 0.12,
-      clearcoat: 0.62,
-      clearcoatRoughness: 0.18,
+      color: initialFinish.trimTintHex,
+      roughness: 0.28,
+      metalness: 0.14,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.92,
     });
     const cushionFeltMat = new THREE.MeshStandardMaterial({
       map: feltMap,
@@ -163,8 +201,42 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
       roughnessMap: feltRough,
       roughness: 0.85,
     });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd4a438, roughness: 0.2, metalness: 0.92 });
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: initialFinish.metalHex,
+      roughness: 0.2,
+      metalness: 0.92,
+    });
     const pearlMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.16, metalness: 0.32 });
+    const vipPendant = new THREE.PointLight(0xffd27a, 0, 22, 1.4);
+    vipPendant.position.set(0, 6.8, 0);
+    scene.add(vipPendant);
+
+    const applyVipLook = (enabled: boolean) => {
+      const sapphire = !enabled && isExtraEquipped(loadProgression(), 'felt-royal-blue');
+      cushionFeltMat.map = enabled || sapphire ? null : feltMap;
+      cushionFeltMat.color.setHex(enabled ? 0x7b1d34 : sapphire ? 0x1d4ed8 : 0xffffff);
+      cushionFeltMat.needsUpdate = true;
+      brassMat.color.setHex(enabled ? 0xf5d07a : getCabinetFinish(loadProgression().selectedThemeId).metalHex);
+      vipPendant.intensity = enabled ? 34 : 0;
+    };
+    applyVipRef.current = applyVipLook;
+    applyVipLook(vipLoungeRef.current);
+
+    const unsubTheme = subscribeProgression((prog) => {
+      const f = getCabinetFinish(prog.selectedThemeId);
+      const nextWood = createWoodPBRTextures(f.woodBaseHex, f.woodStreakHex, maxAnisotropy, 3, 1);
+      railMat.map = nextWood.map;
+      railMat.normalMap = nextWood.normalMap;
+      railMat.roughnessMap = nextWood.roughnessMap;
+      railMat.color.setHex(f.trimTintHex);
+      railMat.needsUpdate = true;
+      woodPbr.map.dispose();
+      woodPbr.normalMap.dispose();
+      woodPbr.roughnessMap.dispose();
+      woodPbr = nextWood;
+      brassMat.color.setHex(vipLoungeRef.current ? 0xf5d07a : f.metalHex);
+      applyVipLook(vipLoungeRef.current);
+    });
 
     // Mahogany Billiards Parlor: Plank Hardwood Floor, Crimson-Gold Hearth Rug & Wainscoted Walls
     const floorMesh = new THREE.Mesh(
@@ -279,7 +351,12 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
       railMat
     );
     underCabinet.position.y = -0.62;
-    scene.add(underCabinet);
+    const brassTrim = new THREE.Mesh(
+      createBeveledBox(halfW * 2 + 1.28, 0.08, halfL * 2 + 1.28, 0.03, 1),
+      brassMat
+    );
+    brassTrim.position.y = -0.26;
+    scene.add(underCabinet, brassTrim);
 
     // 4 Turned LatheGeometry Mahogany Table Legs with Brass Feet
     const legPts = [
@@ -794,6 +871,10 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
     });
 
     return () => {
+      unsubTheme();
+      woodPbr.map.dispose();
+      woodPbr.normalMap.dispose();
+      woodPbr.roughnessMap.dispose();
       stopLoop();
       ro.disconnect();
       window.removeEventListener('keydown', onKeyDown);
@@ -847,6 +928,22 @@ export function BilliardsClub3D({ phase, runId, onSessionEnd }: BilliardsClub3DP
                 }`}
               >
                 Local 2-Seat
+              </button>
+              <div className="h-4 w-px bg-white/10 mx-0.5" />
+              <button
+                type="button"
+                disabled={!vipUnlocked}
+                title={vipUnlocked ? 'Toggle royal burgundy VIP Lounge felt & gold lighting' : `Unlocks at ${VIP_LOUNGE_UNLOCK_PTS} pts`}
+                onClick={handleToggleVip}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded ${
+                  vipLounge
+                    ? 'bg-amber-400 text-[#0A0D13] cursor-pointer'
+                    : vipUnlocked
+                    ? 'text-amber-300 hover:bg-white/10 cursor-pointer'
+                    : 'text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {vipUnlocked ? (vipLounge ? 'VIP On' : 'VIP Lounge') : `VIP (${VIP_LOUNGE_UNLOCK_PTS})`}
               </button>
             </div>
           </div>

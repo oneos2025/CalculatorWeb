@@ -10,6 +10,7 @@ import {
 } from '../../engines/iron-orbit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
+import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
 import {
   createMetalPBRTextures,
   createRockPBRTextures,
@@ -607,6 +608,11 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
 
     if (!studio.isSoftwareGl) renderer.compile(scene, camera);
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       updateShaderTime(skyDome.material, elapsed);
       const s = stateRef.current;
@@ -647,7 +653,8 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
           fireHeld = true;
         }
 
-        const ev = stepIronOrbit(s, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        const ev = stepIronOrbit(s, simDt, {
           moveX,
           moveY,
           aimX,
@@ -897,6 +904,7 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
 
     return () => {
       stopLoop();
+      unsubTempo();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);

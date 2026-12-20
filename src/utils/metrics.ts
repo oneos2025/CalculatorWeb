@@ -26,7 +26,8 @@ export type ModuleId =
   | 'solaris-table'
   | 'strata-breaker'
   | 'aether-relay'
-  | 'drift-rink';
+  | 'drift-rink'
+  | 'dusk-archery';
 
 export const TIMED_MODULES: ReadonlySet<ModuleId> = new Set<ModuleId>([
   'apex-circuit',
@@ -77,6 +78,7 @@ export function createEmptyRecords(): ModuleRecords {
     'strata-breaker': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
     'aether-relay': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
     'drift-rink': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
+    'dusk-archery': { bestValue: 0, runs: 0, clears: 0, lastRunAt: null },
   };
 }
 

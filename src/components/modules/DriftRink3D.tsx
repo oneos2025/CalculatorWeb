@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { Lock } from 'lucide-react';
 import {
+  APEX_ARENA_UNLOCK_PTS,
+  APEX_BUMPERS,
   calculateDriftScore,
   createDriftRinkState,
+  DriftArenaId,
   DriftMode,
   DriftRinkState,
   GOAL_HALF_W,
@@ -14,7 +18,12 @@ import {
 } from '../../engines/drift-rink/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  getCabinetFinish,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
@@ -214,6 +223,8 @@ function createMalletMesh(primaryHex: number, rimHex: number): THREE.Group {
 
 export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: DriftRink3DProps) {
   const [mode, setMode] = useState<DriftMode>('ai-tactician');
+  const [arena, setArena] = useState<DriftArenaId>('standard');
+  const [apexUnlocked, setApexUnlocked] = useState(() => loadProgression().xp >= APEX_ARENA_UNLOCK_PTS);
   const [score1, setScore1] = useState(0);
   const [score2, setScore2] = useState(0);
   const [speedLabel, setSpeedLabel] = useState(0);
@@ -224,15 +235,34 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
   phaseRef.current = phase;
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
-  const stateRef = useRef<DriftRinkState>(createDriftRinkState(mode));
+  const stateRef = useRef<DriftRinkState>(createDriftRinkState(mode, arena));
   const keysRef = useRef<Set<string>>(new Set());
   const pointerTargetRef = useRef<{ x: number | null; z: number | null }>({ x: null, z: null });
   const reportedRef = useRef(false);
   const flashTimerRef = useRef<number>(0);
 
+  useEffect(() => {
+    return subscribeProgression((p) => {
+      const unlocked = p.xp >= APEX_ARENA_UNLOCK_PTS;
+      setApexUnlocked(unlocked);
+      if (!unlocked) setArena('standard');
+    });
+  }, []);
+
   const selectMode = (next: DriftMode) => {
     setMode(next);
-    stateRef.current = createDriftRinkState(next);
+    stateRef.current = createDriftRinkState(next, arena);
+    reportedRef.current = false;
+    setScore1(0);
+    setScore2(0);
+    setSpeedLabel(0);
+    setGoalFlash(null);
+  };
+
+  const selectArena = (next: DriftArenaId) => {
+    if (next === 'apex-arena' && !apexUnlocked) return;
+    setArena(next);
+    stateRef.current = createDriftRinkState(mode, next);
     reportedRef.current = false;
     setScore1(0);
     setScore2(0);
@@ -241,13 +271,13 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
   };
 
   useEffect(() => {
-    stateRef.current = createDriftRinkState(mode);
+    stateRef.current = createDriftRinkState(mode, arena);
     reportedRef.current = false;
     setScore1(0);
     setScore2(0);
     setSpeedLabel(0);
     setGoalFlash(null);
-  }, [runId, mode]);
+  }, [runId, mode, arena]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -467,6 +497,34 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
     puckShadow.position.y = 0.012;
     tableGroup.add(puckShadow);
 
+    // Master Stage Pack: Apex Arena Brushed-Gold Deflector Bumpers
+    const bumperGroup = new THREE.Group();
+    const bumperMat = new THREE.MeshPhysicalMaterial({
+      color: 0xd4a438,
+      metalness: 0.9,
+      roughness: 0.22,
+      clearcoat: 0.65,
+    });
+    const bumperHaloMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const bumperHalos: THREE.Mesh[] = [];
+    for (const b of APEX_BUMPERS) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(b.radius * 0.92, b.radius, 0.52, 24), bumperMat);
+      post.position.set(b.x, 0.26, b.z);
+      post.castShadow = true;
+      const cap = new THREE.Mesh(
+        new THREE.CylinderGeometry(b.radius * 0.62, b.radius * 0.72, 0.14, 24),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.7 })
+      );
+      cap.position.set(b.x, 0.56, b.z);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(b.radius + 0.04, 0.05, 10, 28), bumperHaloMat);
+      halo.rotation.x = Math.PI * 0.5;
+      halo.position.set(b.x, 0.24, b.z);
+      bumperHalos.push(halo);
+      bumperGroup.add(post, cap, halo);
+    }
+    bumperGroup.visible = stateRef.current.arena === 'apex-arena';
+    tableGroup.add(bumperGroup);
+
     const trailHistory: { x: number; z: number }[] = Array.from({ length: TRAIL_COUNT }, () => ({ x: 0, z: 0 }));
     const trailMeshes: THREE.Mesh[] = [];
     for (let i = 0; i < TRAIL_COUNT; i++) {
@@ -633,6 +691,11 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
     let lastScore2 = 0;
     let lastSpeedInt = 0;
 
+    let tempoScale = getActiveModifierTempoScale();
+    const unsubTempo = subscribeProgression((next) => {
+      tempoScale = getActiveModifierTempoScale(next);
+    });
+
     const stopLoop = studio.startLoop((dt, elapsed) => {
       const s = stateRef.current;
 
@@ -647,7 +710,8 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
         const move1X = gp.connected && Math.abs(gp.lx) > 0.12 ? gp.lx : s.mode === 'local-2p' ? kb1X : kb1X || kb2X;
         const move1Z = gp.connected && Math.abs(gp.ly) > 0.12 ? gp.ly : s.mode === 'local-2p' ? kb1Z : kb1Z || kb2Z;
 
-        stepDriftRink(s, dt, {
+        const simDt = Math.min(0.065, dt * tempoScale);
+        stepDriftRink(s, simDt, {
           p1TargetX: gp.connected && (Math.abs(gp.lx) > 0.12 || Math.abs(gp.ly) > 0.12) ? null : pointerTargetRef.current.x,
           p1TargetZ: gp.connected && (Math.abs(gp.lx) > 0.12 || Math.abs(gp.ly) > 0.12) ? null : pointerTargetRef.current.z,
           p1MoveX: move1X,
@@ -665,6 +729,10 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
             soundEngine.play('click');
             triggerGamepadRumble('light');
             spawnBurst(ev.x, ev.z, 6, 0xfbbf24, (ev.intensity ?? 0.4) * 0.7);
+          } else if (ev.type === 'bumper_hit') {
+            soundEngine.play('dash');
+            triggerGamepadRumble('hit');
+            spawnBurst(ev.x, ev.z, 14, 0xfbbf24, (ev.intensity ?? 0.65) * 1.15);
           } else if (ev.type === 'goal_p1') {
             soundEngine.play('pickup');
             triggerGamepadRumble('boost');
@@ -725,6 +793,11 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
 
       puckGroup.position.set(s.puck.x, 0, s.puck.z);
       puckShadow.position.set(s.puck.x, 0.012, s.puck.z);
+      bumperGroup.visible = s.arena === 'apex-arena';
+      if (bumperGroup.visible) {
+        const pulse = 1 + Math.sin(elapsed * 4.2) * 0.035;
+        for (const h of bumperHalos) h.scale.set(pulse, pulse, 1);
+      }
       const speedNorm = Math.min(1, Math.hypot(s.puck.vx, s.puck.vz) / 24);
       puckCoreMat.color.setHex(speedNorm > 0.68 ? 0x38bdf8 : 0xfbbf24);
 
@@ -782,6 +855,7 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
     return () => {
       stopLoop();
       unsubProg();
+      unsubTempo();
       ro.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
@@ -841,6 +915,45 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
                       {opt.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div className="h-7 w-px bg-white/10" />
+
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Arena Pack</div>
+                <div className="flex flex-wrap items-center gap-1 mt-1">
+                  <button
+                    type="button"
+                    onClick={() => selectArena('standard')}
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors cursor-pointer ${
+                      arena === 'standard'
+                        ? 'bg-amber-400 text-[#070b14]'
+                        : 'bg-[#182034] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!apexUnlocked}
+                    title={
+                      apexUnlocked
+                        ? 'Master Pack: Dual gold bumpers · +25% index · higher puck cap'
+                        : `Unlocks at ${APEX_ARENA_UNLOCK_PTS} studio pts`
+                    }
+                    onClick={() => selectArena('apex-arena')}
+                    className={`px-2 py-0.5 text-[11px] font-semibold rounded transition-colors inline-flex items-center gap-1 ${
+                      arena === 'apex-arena'
+                        ? 'bg-amber-400 text-[#070b14] cursor-pointer'
+                        : apexUnlocked
+                        ? 'bg-[#182034] text-amber-300 hover:text-white cursor-pointer'
+                        : 'bg-[#182034]/60 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {!apexUnlocked && <Lock className="w-2.5 h-2.5" aria-hidden="true" />}
+                    <span>Apex Arena</span>
+                  </button>
                 </div>
               </div>
             </div>
