@@ -10,7 +10,11 @@ import {
 } from '../../engines/iron-orbit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   createMetalPBRTextures,
   createRockPBRTextures,
@@ -27,6 +31,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface IronOrbitCanvasProps {
   phase: ShellPhase;
@@ -283,6 +288,15 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
   const moveKnobRef = useRef<HTMLDivElement>(null);
   const aimKnobRef = useRef<HTMLDivElement>(null);
   const [hpState, setHpState] = useState({ hp: 5, maxHp: 5, shield: 0, emp: 1 });
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const [bossHud, setBossHud] = useState<{ hp: number; maxHp: number } | null>(null);
 
   const phaseRef = useRef<ShellPhase>(phase);
@@ -335,14 +349,20 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x060a14,
-      fogColor: 0x090f20,
+      backgroundColor: isMaster ? 0x0d061c : 0x060a14,
+      fogColor: isMaster ? 0x160a2e : 0x090f20,
       fogNear: 55,
       fogFar: 165,
-      exposure: 1.15,
-      envTheme: 'space',
-      bloom: { strength: 0.44, radius: 0.45, threshold: 0.82 },
+      exposure: isMaster ? 1.24 : 1.15,
+      envTheme: isMaster ? 'neon' : 'space',
+      bloom: {
+        strength: isMaster ? 0.56 : 0.44,
+        radius: 0.48,
+        threshold: isMaster ? 0.76 : 0.82,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
 
@@ -355,14 +375,19 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
     camera.position.set(0, 47, 29.5);
     camera.lookAt(0, 0, 1.8);
 
-    const skyDome = createSkyGradientDome('#03050c', '#0b142c', '#1c1b46', {
-      starDensity: 1.1,
-      cloudDensity: 0,
-      nebulaColor: 0x4338ca,
-      sunDir: [0.55, 0.35, -0.75],
-      sunColor: 0xfde68a,
-      radius: 260,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#070314' : '#03050c',
+      isMaster ? '#1f0b3a' : '#0b142c',
+      isMaster ? '#4c1d95' : '#1c1b46',
+      {
+        starDensity: isMaster ? 1.4 : 1.1,
+        cloudDensity: 0,
+        nebulaColor: isMaster ? 0xc026d3 : 0x4338ca,
+        sunDir: [0.55, 0.35, -0.75],
+        sunColor: isMaster ? 0xf5d0fe : 0xfde68a,
+        radius: 260,
+      }
+    );
     scene.add(skyDome);
 
     const hemi = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.9);
@@ -710,13 +735,14 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
 
         if (s.ended && !reportedEndRef.current) {
           reportedEndRef.current = true;
+          const finalScore = isMaster ? Math.round(s.score * 1.25) : s.score;
           setTimeout(() => {
             onSessionEndRef.current({
-              score: s.score,
+              score: finalScore,
               won: s.wave >= 5,
-              summaryLabel: `Reached Wave ${s.wave} · ${s.kills} Drones Destroyed`,
+              summaryLabel: `${isMaster ? 'Starlight Drift · ' : ''}Reached Wave ${s.wave} · ${s.kills} Drones Destroyed`,
               metrics: [
-                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Wave', value: String(s.wave) },
                 { label: 'Kills', value: String(s.kills) },
               ],
@@ -915,7 +941,7 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
       document.removeEventListener('visibilitychange', clearInputs);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   const handleStickUpdate = (
     el: HTMLDivElement,
@@ -1015,6 +1041,17 @@ export function IronOrbitCanvas({ phase, runId, touchControls: showTouch, onSess
                 EMP {hpState.emp} [Q]
               </button>
               <span ref={overdriveRef} className="font-mono text-[11px] font-semibold text-sky-400 tabular-nums" />
+            </div>
+            <div className="pt-1 border-t border-white/10">
+              <StagePackBar
+                defaultLabel="Orbital Sector"
+                masterLabel="Starlight Drift"
+                activePack={packId}
+                unlocked={masterUnlocked}
+                unlockPts={450}
+                masterAccentClass="bg-fuchsia-400 text-[#0A0D13]"
+                onSelect={setPackId}
+              />
             </div>
           </div>
 

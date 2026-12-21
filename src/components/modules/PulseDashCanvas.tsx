@@ -25,6 +25,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface PulseDashCanvasProps {
   phase: ShellPhase;
@@ -230,6 +231,10 @@ class PulseBeatSynth {
 export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: PulseDashCanvasProps) {
   const [courseId, setCourseId] = useState<DashCourseId>('stereo');
   const [studioXp, setStudioXp] = useState<number>(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
   const [attemptLabel, setAttemptLabel] = useState(1);
   const [bestPctLabel, setBestPctLabel] = useState(0);
   const [coinsLabel, setCoinsLabel] = useState(0);
@@ -275,11 +280,13 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
     if (reportedRef.current) return;
     reportedRef.current = true;
     const s = stateRef.current;
-    const score = calculatePulseDashScore(s);
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+    const baseScore = calculatePulseDashScore(s);
+    const score = isMaster ? Math.round(baseScore * 1.25) : baseScore;
     onSessionEndRef.current({
       score,
       won: s.completed,
-      summaryLabel: `${s.course.name} · Best ${Math.round(s.bestPercent)}% in ${s.attempt} Attempts`,
+      summaryLabel: `${isMaster ? 'Solar Synth · ' : ''}${s.course.name} · Best ${Math.round(s.bestPercent)}% in ${s.attempt} Attempts`,
       metrics: [
         { label: 'Score', value: score.toLocaleString() },
         { label: 'Best %', value: `${Math.round(s.bestPercent)}%` },
@@ -293,24 +300,35 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
     if (!mount) return;
     if (!beatSynthRef.current) beatSynthRef.current = new PulseBeatSynth();
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x060913,
-      fogColor: 0x0b1020,
-      fogExp2: 0.0085,
-      exposure: 1.12,
+      backgroundColor: isMaster ? 0x16071c : 0x060913,
+      fogColor: isMaster ? 0x2a0c36 : 0x0b1020,
+      fogExp2: isMaster ? 0.008 : 0.0085,
+      exposure: isMaster ? 1.22 : 1.12,
       envTheme: 'neon',
-      bloom: { strength: 0.34, radius: 0.38, threshold: 0.86 },
+      bloom: {
+        strength: isMaster ? 0.54 : 0.34,
+        radius: 0.44,
+        threshold: isMaster ? 0.76 : 0.86,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'pulse-dash-canvas');
 
-    const skyDome = createSkyGradientDome('#050814', '#101936', '#281e42', {
-      starDensity: 0.55,
-      cloudDensity: 0,
-      nebulaColor: 0x38bdf8,
-      sunDir: [0.35, 0.16, -0.92],
-      sunColor: 0x38bdf8,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#12041f' : '#050814',
+      isMaster ? '#3b0e47' : '#101936',
+      isMaster ? '#c2410c' : '#281e42',
+      {
+        starDensity: isMaster ? 0.9 : 0.55,
+        cloudDensity: 0,
+        nebulaColor: isMaster ? 0xf97316 : 0x38bdf8,
+        sunDir: [0.35, 0.16, -0.92],
+        sunColor: isMaster ? 0xfbbf24 : 0x38bdf8,
+      }
+    );
     scene.add(skyDome);
 
     const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 480);
@@ -796,12 +814,13 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
 
         if (s.completed && !reportedRef.current) {
           reportedRef.current = true;
-          const finalScore = calculatePulseDashScore(s);
+          const baseScore = calculatePulseDashScore(s);
+          const finalScore = isMaster ? Math.round(baseScore * 1.25) : baseScore;
           setTimeout(() => {
             onSessionEndRef.current({
               score: finalScore,
               won: true,
-              summaryLabel: `${s.course.name} Cleared · ${s.coinsCollected}/3 Coins · Attempt #${s.attempt}`,
+              summaryLabel: `${isMaster ? 'Solar Synth · ' : ''}${s.course.name} Cleared · ${s.coinsCollected}/3 Coins · Attempt #${s.attempt}`,
               metrics: [
                 { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Progress', value: '100%' },
@@ -905,7 +924,7 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
       cubeTex.dispose();
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   return (
     <div className="relative w-full h-full bg-[#060913] overflow-hidden touch-none select-none">
@@ -997,6 +1016,15 @@ export function PulseDashCanvas({ phase, runId, touchControls, onSessionEnd }: P
                 </button>
               )}
             </div>
+            <StagePackBar
+              defaultLabel="Cobalt Synth"
+              masterLabel="Solar Synth"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-orange-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && phase === 'active' && (

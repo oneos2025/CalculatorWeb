@@ -76,6 +76,7 @@ const StrataBreaker3D = lazy(() => import('./components/modules/StrataBreaker3D'
 const AetherRelay3D = lazy(() => import('./components/modules/AetherRelay3D').then((m) => ({ default: m.AetherRelay3D })));
 const DriftRink3D = lazy(() => import('./components/modules/DriftRink3D').then((m) => ({ default: m.DriftRink3D })));
 const DuskArchery3D = lazy(() => import('./components/modules/DuskArchery3D').then((m) => ({ default: m.DuskArchery3D })));
+const AbyssalTrench3D = lazy(() => import('./components/modules/AbyssalTrench3D').then((m) => ({ default: m.AbyssalTrench3D })));
 
 interface ActiveSession {
   moduleId: ModuleId;
@@ -509,6 +510,12 @@ export default function App() {
                 return (
                   <Suspense fallback={lazyFallback}>
                     <DuskArchery3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
+                  </Suspense>
+                );
+              case 'abyssal-trench':
+                return (
+                  <Suspense fallback={lazyFallback}>
+                    <AbyssalTrench3D phase={phase} runId={runId} touchControls={touchControls} onSessionEnd={onSessionEnd} />
                   </Suspense>
                 );
             }

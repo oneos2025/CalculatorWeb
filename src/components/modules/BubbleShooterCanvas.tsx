@@ -26,11 +26,16 @@ import {
 } from '../../engines/bubble-shooter/engine';
 import { soundEngine } from '../../utils/audio';
 import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createMetalPBRTextures, createSkyGradientDome } from '../../utils/threeMaterials';
 import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface BubbleShooterCanvasProps {
   phase: ShellPhase;
@@ -83,6 +88,15 @@ function createBubbleMeshGroup(radius: number): {
 }
 
 export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShooterCanvasProps) {
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const mountRef = useRef<HTMLDivElement>(null);
 
   const scoreRef = useRef<HTMLSpanElement>(null);
@@ -134,12 +148,18 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x050814,
+      backgroundColor: isMaster ? 0x04131c : 0x050814,
       fogExp2: 0.008,
-      exposure: 1.18,
+      exposure: isMaster ? 1.24 : 1.18,
       envTheme: 'neon',
-      bloom: { strength: 0.4, radius: 0.4, threshold: 0.84 },
+      bloom: {
+        strength: isMaster ? 0.54 : 0.4,
+        radius: 0.46,
+        threshold: isMaster ? 0.76 : 0.84,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'prism-pop-canvas');
@@ -148,26 +168,31 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
     camera.position.set(0, -1.6, 29.8);
     camera.lookAt(0, 0.2, 0);
 
-    // Deep-Space Observatory Star & Nebula Sky Dome
-    const skyDome = createSkyGradientDome('#040712', '#0e1630', '#1d1b4b', {
-      starDensity: 0.95,
-      cloudDensity: 0,
-      nebulaColor: 0x38bdf8,
-      sunDir: [0.35, 0.65, -0.65],
-      sunColor: 0xfde68a,
-      radius: 140,
-    });
+    // Deep-Space / Aurora Observatory Star & Nebula Sky Dome
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#020b14' : '#040712',
+      isMaster ? '#063340' : '#0e1630',
+      isMaster ? '#0f766e' : '#1d1b4b',
+      {
+        starDensity: isMaster ? 1.25 : 0.95,
+        cloudDensity: 0,
+        nebulaColor: isMaster ? 0x2dd4bf : 0x38bdf8,
+        sunDir: [0.35, 0.65, -0.65],
+        sunColor: isMaster ? 0x99f6e4 : 0xfde68a,
+        radius: 140,
+      }
+    );
     scene.add(skyDome);
 
     // Studio Lighting
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.95);
+    const hemi = new THREE.HemisphereLight(isMaster ? 0x99f6e4 : 0xe0f2fe, 0x1e293b, 0.95);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 2.3);
+    const keyLight = new THREE.DirectionalLight(isMaster ? 0xf0fdfa : 0xfffbeb, 2.3);
     keyLight.position.set(10, 14, 18);
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.95);
+    const rimLight = new THREE.DirectionalLight(isMaster ? 0x2dd4bf : 0x38bdf8, isMaster ? 1.25 : 0.95);
     rimLight.position.set(-14, -6, 10);
     scene.add(rimLight);
 
@@ -539,15 +564,18 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
 
         if (s.ended && !reportedRef.current) {
           reportedRef.current = true;
+          const finalScore = isMaster ? Math.round(s.score * 1.25) : s.score;
           setTimeout(() => {
             onSessionEndRef.current({
-              score: s.score,
+              score: finalScore,
               won: s.won,
-              summaryLabel: s.won
-                ? `Board Cleared in ${s.shotsTaken} Shots · ${s.droppedTotal} Dropped`
-                : `${s.poppedTotal} Bubbles Popped · ${s.droppedTotal} Dropped`,
+              summaryLabel: `${isMaster ? 'Aurora Reef · ' : ''}${
+                s.won
+                  ? `Board Cleared in ${s.shotsTaken} Shots · ${s.droppedTotal} Dropped`
+                  : `${s.poppedTotal} Bubbles Popped · ${s.droppedTotal} Dropped`
+              }`,
               metrics: [
-                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Popped', value: String(s.poppedTotal) },
                 { label: 'Dropped', value: String(s.droppedTotal) },
               ],
@@ -681,7 +709,7 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
       document.removeEventListener('visibilitychange', clearInputs);
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   return (
     <div className="w-full h-full bg-[#090D14] flex flex-col items-center justify-center pt-16 pb-3 px-3 sm:p-5 overflow-hidden touch-none select-none">
@@ -724,6 +752,18 @@ export function BubbleShooterCanvas({ phase, runId, onSessionEnd }: BubbleShoote
           <RefreshCw className="w-3.5 h-3.5 text-slate-300" aria-hidden="true" />
           <span>Swap</span>
         </button>
+      </div>
+
+      <div className="mb-2 shrink-0">
+        <StagePackBar
+          defaultLabel="Observatory"
+          masterLabel="Aurora Reef"
+          activePack={packId}
+          unlocked={masterUnlocked}
+          unlockPts={400}
+          masterAccentClass="bg-teal-400 text-[#0A0D13]"
+          onSelect={setPackId}
+        />
       </div>
 
       {/* 3D Observatory Stage */}

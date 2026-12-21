@@ -346,13 +346,113 @@ export const STUDIO_FRAMES: StudioFrameMeta[] = [
   { id: 'gilded-halo', name: 'Sovereign Gold', coinCost: 350, ringHex: '#facc15', glowHex: 'rgba(250, 204, 21, 0.5)' },
 ];
 
+export type StudioBannerId =
+  | 'obsidian-wave'
+  | 'amber-horizon'
+  | 'aurora-borealis'
+  | 'crimson-atelier'
+  | 'emerald-vault'
+  | 'sovereign-noir';
+
+export interface StudioBannerMeta {
+  id: StudioBannerId;
+  name: string;
+  subtitle: string;
+  coinCost: number;
+  gradientCss: string;
+  accentHex: string;
+}
+
+export const STUDIO_BANNERS: StudioBannerMeta[] = [
+  {
+    id: 'obsidian-wave',
+    name: 'Obsidian Wave',
+    subtitle: 'Starter Slate',
+    coinCost: 0,
+    gradientCss: 'linear-gradient(135deg, #111827 0%, #1e293b 55%, #0f172a 100%)',
+    accentHex: '#94a3b8',
+  },
+  {
+    id: 'amber-horizon',
+    name: 'Amber Horizon',
+    subtitle: 'Foundry Dusk',
+    coinCost: 110,
+    gradientCss: 'linear-gradient(135deg, #271507 0%, #6b3410 52%, #1a120b 100%)',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'aurora-borealis',
+    name: 'Aurora Borealis',
+    subtitle: 'Polar Cyan',
+    coinCost: 160,
+    gradientCss: 'linear-gradient(135deg, #071f2e 0%, #0e7490 48%, #312e81 100%)',
+    accentHex: '#22d3ee',
+  },
+  {
+    id: 'crimson-atelier',
+    name: 'Crimson Atelier',
+    subtitle: 'VIP Velvet',
+    coinCost: 210,
+    gradientCss: 'linear-gradient(135deg, #2b0a16 0%, #7f1d32 52%, #170910 100%)',
+    accentHex: '#fb7185',
+  },
+  {
+    id: 'emerald-vault',
+    name: 'Emerald Vault',
+    subtitle: 'Jade Circuit',
+    coinCost: 260,
+    gradientCss: 'linear-gradient(135deg, #062119 0%, #047857 52%, #0a1b16 100%)',
+    accentHex: '#34d399',
+  },
+  {
+    id: 'sovereign-noir',
+    name: 'Sovereign Noir',
+    subtitle: 'Gilded Edition',
+    coinCost: 340,
+    gradientCss: 'linear-gradient(135deg, #18140d 0%, #5c4314 48%, #0d0b08 100%)',
+    accentHex: '#facc15',
+  },
+];
+
+export type StudioTitleId =
+  | 'studio-fellow'
+  | 'foundry-explorer'
+  | 'circuit-ace'
+  | 'range-captain'
+  | 'grand-tactician'
+  | 'prism-drifter'
+  | 'crystal-architect'
+  | 'pavilion-icon';
+
+export interface StudioTitleMeta {
+  id: StudioTitleId;
+  label: string;
+  coinCost: number;
+  toneHex: string;
+}
+
+export const STUDIO_TITLES: StudioTitleMeta[] = [
+  { id: 'studio-fellow', label: 'Studio Member', coinCost: 0, toneHex: '#cbd5e1' },
+  { id: 'foundry-explorer', label: 'Foundry Explorer', coinCost: 0, toneHex: '#7dd3fc' },
+  { id: 'circuit-ace', label: 'Circuit Ace', coinCost: 90, toneHex: '#fb7185' },
+  { id: 'range-captain', label: 'Range Captain', coinCost: 120, toneHex: '#34d399' },
+  { id: 'grand-tactician', label: 'Grand Tactician', coinCost: 150, toneHex: '#e2e8f0' },
+  { id: 'prism-drifter', label: 'Prism Drifter', coinCost: 180, toneHex: '#22d3ee' },
+  { id: 'crystal-architect', label: 'Crystal Architect', coinCost: 220, toneHex: '#a78bfa' },
+  { id: 'pavilion-icon', label: 'Pavilion Sovereign', coinCost: 300, toneHex: '#facc15' },
+];
+
 export type StudioExtraId =
   | 'trail-aurora'
   | 'trail-solar'
   | 'felt-royal-blue'
   | 'arrow-gilded'
   | 'car-obsidian'
-  | 'ball-meteor';
+  | 'ball-meteor'
+  | 'drift-prism-ice'
+  | 'chess-marble-obsidian'
+  | 'hexa-aurora-crystal'
+  | 'sub-bathysphere-gold';
 
 export interface StudioExtraMeta {
   id: StudioExtraId;
@@ -371,7 +471,7 @@ export const STUDIO_EXTRAS: StudioExtraMeta[] = [
     moduleLabel: 'Apex · Dusk · Drift',
     category: 'FX',
     coinCost: 150,
-    description: 'Prismatic cyan-violet trim & energy aura across active 3D modules.',
+    description: 'Prismatic cyan-violet trim, shimmer cue & energy aura across active 3D modules.',
     accentHex: '#22d3ee',
   },
   {
@@ -380,7 +480,7 @@ export const STUDIO_EXTRAS: StudioExtraMeta[] = [
     moduleLabel: 'Apex · Dusk · Drift',
     category: 'FX',
     coinCost: 220,
-    description: 'Molten amber-gold flare highlights for high-tempo runs.',
+    description: 'Molten amber-gold flare highlights & warm harmonic cues for high-tempo runs.',
     accentHex: '#fb923c',
   },
   {
@@ -398,7 +498,7 @@ export const STUDIO_EXTRAS: StudioExtraMeta[] = [
     moduleLabel: 'Dusk Archery 3D',
     category: 'Gear',
     coinCost: 240,
-    description: 'Gilded gold arrow fletching, cream cresting, and glowing sight pin.',
+    description: 'Gilded gold arrow fletching, cream cresting & resonant bowstring release cue.',
     accentHex: '#facc15',
   },
   {
@@ -407,7 +507,7 @@ export const STUDIO_EXTRAS: StudioExtraMeta[] = [
     moduleLabel: 'Apex Circuit',
     category: 'Gear',
     coinCost: 260,
-    description: 'Matte carbon chassis with champagne-gold wing livery on track.',
+    description: 'Matte carbon chassis with champagne-gold wing livery & turbine boost cue.',
     accentHex: '#94a3b8',
   },
   {
@@ -419,7 +519,133 @@ export const STUDIO_EXTRAS: StudioExtraMeta[] = [
     description: 'Emissive molten-amber bowling ball that lights up the maple lane.',
     accentHex: '#f59e0b',
   },
+  {
+    id: 'drift-prism-ice',
+    name: 'Prism Ice',
+    moduleLabel: 'Drift Rink 3D',
+    category: 'FX',
+    coinCost: 230,
+    description: 'Iridescent cyan-violet puck trail, rink rim glow & crystalline impact chime.',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'chess-marble-obsidian',
+    name: 'Marble & Obsidian',
+    moduleLabel: 'Grand Board 3D',
+    category: 'Table',
+    coinCost: 250,
+    description: 'Sculpted pearl-marble light pieces & volcanic obsidian dark pieces with gold sheen.',
+    accentHex: '#e2e8f0',
+  },
+  {
+    id: 'hexa-aurora-crystal',
+    name: 'Aurora Crystal',
+    moduleLabel: 'HexaStack 3D',
+    category: 'FX',
+    coinCost: 220,
+    description: 'Translucent crystalline stack blocks with cool iridescent glass finish.',
+    accentHex: '#5eead4',
+  },
+  {
+    id: 'sub-bathysphere-gold',
+    name: 'Gilded Bathysphere',
+    moduleLabel: 'Abyssal Trench 3D',
+    category: 'Gear',
+    coinCost: 240,
+    description: 'Brushed brass-gold pressure hull, sapphire viewport & golden sonar chime.',
+    accentHex: '#facc15',
+  },
 ];
+
+export const DAILY_CHECKIN_REWARDS = [50, 75, 100, 125, 150, 175, 200] as const;
+export const DAILY_BUNDLE_BONUS_COINS = 150;
+export const GLACIER_NIGHT_POWDER_UNLOCK_PTS = 750;
+
+export interface CollectionTrophyDef {
+  id: string;
+  title: string;
+  description: string;
+  category: 'extras' | 'wardrobe';
+  target: number;
+  coinsReward: number;
+  accentHex: string;
+}
+
+export const COLLECTION_TROPHIES: CollectionTrophyDef[] = [
+  {
+    id: 'extras-1',
+    title: 'First Custom',
+    description: 'Unlock 1 live Module Extra from the Studio Vault.',
+    category: 'extras',
+    target: 1,
+    coinsReward: 60,
+    accentHex: '#38BDF8',
+  },
+  {
+    id: 'extras-3',
+    title: 'Studio Curator',
+    description: 'Unlock 3 live Module Extras across the suite.',
+    category: 'extras',
+    target: 3,
+    coinsReward: 120,
+    accentHex: '#A78BFA',
+  },
+  {
+    id: 'extras-6',
+    title: 'Gallery Patron',
+    description: 'Unlock 6 live Module Extras for 3D upgrades.',
+    category: 'extras',
+    target: 6,
+    coinsReward: 200,
+    accentHex: '#F59E0B',
+  },
+  {
+    id: 'extras-all',
+    title: 'Complete Atelier',
+    description: 'Unlock all 10 live Module Extras in the Vault.',
+    category: 'extras',
+    target: STUDIO_EXTRAS.length,
+    coinsReward: 350,
+    accentHex: '#FACC15',
+  },
+  {
+    id: 'wardrobe-8',
+    title: 'Signature Look',
+    description: 'Collect 8 Avatars, Frames, Banners, or Titles.',
+    category: 'wardrobe',
+    target: 8,
+    coinsReward: 100,
+    accentHex: '#34D399',
+  },
+  {
+    id: 'wardrobe-16',
+    title: 'Style Archivist',
+    description: 'Collect 16 Avatars, Frames, Banners, or Titles.',
+    category: 'wardrobe',
+    target: 16,
+    coinsReward: 180,
+    accentHex: '#FB7185',
+  },
+];
+
+export type MasteryTierId = 'none' | 'bronze' | 'silver' | 'gold' | 'apex';
+
+export interface ModuleMasteryMeta {
+  tier: MasteryTierId;
+  label: string;
+  colorHex: string;
+  nextHint: string;
+}
+
+export interface StudioMasterySummary {
+  apex: number;
+  gold: number;
+  silver: number;
+  bronze: number;
+  unplayed: number;
+  total: number;
+  masteredPct: number;
+}
 
 export interface ProgressionState {
   xp: number;
@@ -430,17 +656,27 @@ export interface ProgressionState {
   unlockedAvatarIds: StudioAvatarId[];
   selectedFrameId: StudioFrameId;
   unlockedFrameIds: StudioFrameId[];
+  selectedBannerId: StudioBannerId;
+  unlockedBannerIds: StudioBannerId[];
+  selectedTitleId: StudioTitleId;
+  unlockedTitleIds: StudioTitleId[];
   unlockedExtraIds: StudioExtraId[];
   equippedExtraIds: StudioExtraId[];
   unlockedMilestoneIds: string[];
+  claimedCollectionIds: string[];
   dailyDateKey: string;
   completedDailyIds: string[];
+  checkInStreak: number;
+  lastCheckInDateKey: string;
+  dailyBundleClaimedDateKey: string;
 }
 
 export interface ProgressionUpdateResult {
   nextState: ProgressionState;
   xpGained: number;
   coinsGained: number;
+  dailyBundleBonusCoins: number;
+  streakMultiplier: number;
   newlyUnlockedMilestones: MilestoneDef[];
   newlyCompletedTasks: DailyTaskTemplate[];
   newlyUnlockedThemes: StudioThemeMeta[];
@@ -499,6 +735,16 @@ const DAILY_SLOT_0: DailyTaskTemplate[] = [
     description: 'Reach 600+ index in Dusk Archery 3D.',
     targetValue: 600,
     xpReward: 130,
+  },
+  {
+    id: 'd0-abyssal-trench',
+    slot: 0,
+    moduleId: 'abyssal-trench',
+    moduleTitle: 'Abyssal Trench 3D',
+    title: 'Trench Survey',
+    description: 'Reach 700+ index in Abyssal Trench 3D.',
+    targetValue: 700,
+    xpReward: 140,
   },
 ];
 
@@ -616,6 +862,7 @@ export const MILESTONES: MilestoneDef[] = [
   { id: 'strata-breaker', title: 'Strata Cleared', description: 'Reach 1,500+ index or clear Strata Breaker 3D.', xpReward: 130 },
   { id: 'aether-optic', title: 'Beam Alignment', description: 'Clear a session in Aether Relay 3D.', xpReward: 130 },
   { id: 'dusk-marksman', title: 'Golden Grouping', description: 'Reach 650+ index or clear Dusk Archery 3D.', xpReward: 140 },
+  { id: 'abyss-navigator', title: 'Deep Trench', description: 'Reach 700+ index or clear Abyssal Trench 3D.', xpReward: 140 },
 ];
 
 export function getTodayDateKey(date: Date = new Date()): string {
@@ -653,11 +900,19 @@ export function createInitialProgression(dateKey: string = getTodayDateKey()): P
     unlockedAvatarIds: ['amber-pilot', 'cobalt-navigator'],
     selectedFrameId: 'standard',
     unlockedFrameIds: ['standard'],
+    selectedBannerId: 'obsidian-wave',
+    unlockedBannerIds: ['obsidian-wave'],
+    selectedTitleId: 'studio-fellow',
+    unlockedTitleIds: ['studio-fellow', 'foundry-explorer'],
     unlockedExtraIds: [],
     equippedExtraIds: [],
     unlockedMilestoneIds: [],
+    claimedCollectionIds: [],
     dailyDateKey: dateKey,
     completedDailyIds: [],
+    checkInStreak: 0,
+    lastCheckInDateKey: '',
+    dailyBundleClaimedDateKey: '',
   };
 }
 
@@ -730,6 +985,29 @@ export function loadProgression(dateKey: string = getTodayDateKey()): Progressio
         )
       : [];
 
+    const validBannerIds = Array.isArray(parsed.unlockedBannerIds)
+      ? parsed.unlockedBannerIds.filter((id): id is StudioBannerId =>
+          STUDIO_BANNERS.some((b) => b.id === id)
+        )
+      : [];
+    if (!validBannerIds.includes('obsidian-wave')) validBannerIds.unshift('obsidian-wave');
+    const selectedBanner: StudioBannerId =
+      validBannerIds.includes(parsed.selectedBannerId as StudioBannerId)
+        ? (parsed.selectedBannerId as StudioBannerId)
+        : 'obsidian-wave';
+
+    const validTitleIds = Array.isArray(parsed.unlockedTitleIds)
+      ? parsed.unlockedTitleIds.filter((id): id is StudioTitleId =>
+          STUDIO_TITLES.some((t) => t.id === id)
+        )
+      : [];
+    if (!validTitleIds.includes('studio-fellow')) validTitleIds.unshift('studio-fellow');
+    if (!validTitleIds.includes('foundry-explorer')) validTitleIds.push('foundry-explorer');
+    const selectedTitle: StudioTitleId =
+      validTitleIds.includes(parsed.selectedTitleId as StudioTitleId)
+        ? (parsed.selectedTitleId as StudioTitleId)
+        : 'studio-fellow';
+
     const loaded: ProgressionState = {
       xp: validXp,
       coins: validCoins,
@@ -739,15 +1017,29 @@ export function loadProgression(dateKey: string = getTodayDateKey()): Progressio
       unlockedAvatarIds: Array.from(new Set(validAvatarIds)),
       selectedFrameId: selectedFrame,
       unlockedFrameIds: Array.from(new Set(validFrameIds)),
+      selectedBannerId: selectedBanner,
+      unlockedBannerIds: Array.from(new Set(validBannerIds)),
+      selectedTitleId: selectedTitle,
+      unlockedTitleIds: Array.from(new Set(validTitleIds)),
       unlockedExtraIds: Array.from(new Set(validExtraIds)),
       equippedExtraIds: Array.from(new Set(validEquippedExtras)),
       unlockedMilestoneIds: Array.isArray(parsed.unlockedMilestoneIds)
         ? parsed.unlockedMilestoneIds.filter((id): id is string => typeof id === 'string')
         : [],
+      claimedCollectionIds: Array.isArray(parsed.claimedCollectionIds)
+        ? parsed.claimedCollectionIds.filter((id): id is string =>
+            COLLECTION_TROPHIES.some((t) => t.id === id)
+          )
+        : [],
       dailyDateKey: typeof parsed.dailyDateKey === 'string' ? parsed.dailyDateKey : dateKey,
       completedDailyIds: Array.isArray(parsed.completedDailyIds)
         ? parsed.completedDailyIds.filter((id): id is string => typeof id === 'string')
         : [],
+      checkInStreak: Math.max(0, Math.round(Number(parsed.checkInStreak) || 0)),
+      lastCheckInDateKey:
+        typeof parsed.lastCheckInDateKey === 'string' ? parsed.lastCheckInDateKey : '',
+      dailyBundleClaimedDateKey:
+        typeof parsed.dailyBundleClaimedDateKey === 'string' ? parsed.dailyBundleClaimedDateKey : '',
     };
     return normalizeProgressionForDate(loaded, dateKey);
   } catch {
@@ -810,6 +1102,103 @@ export function getStudioAvatarById(id: StudioAvatarId): StudioAvatarMeta {
 
 export function getStudioFrameById(id: StudioFrameId): StudioFrameMeta {
   return STUDIO_FRAMES.find((f) => f.id === id) ?? STUDIO_FRAMES[0];
+}
+
+export function getStudioBannerById(id: StudioBannerId): StudioBannerMeta {
+  return STUDIO_BANNERS.find((b) => b.id === id) ?? STUDIO_BANNERS[0];
+}
+
+export function getStudioTitleById(id: StudioTitleId): StudioTitleMeta {
+  return STUDIO_TITLES.find((t) => t.id === id) ?? STUDIO_TITLES[0];
+}
+
+export function getPreviousDateKey(dateKey: string): string {
+  const parts = dateKey.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return '';
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  dt.setDate(dt.getDate() - 1);
+  return getTodayDateKey(dt);
+}
+
+export function getPlayStreakMultiplier(checkInStreak: number): number {
+  const safe = Math.max(1, Math.round(checkInStreak || 1));
+  const step = Math.min(safe - 1, 6);
+  return Math.round((1 + step / 6) * 100) / 100;
+}
+
+export function canClaimDailyCheckIn(
+  state: ProgressionState,
+  dateKey: string = getTodayDateKey()
+): boolean {
+  return state.lastCheckInDateKey !== dateKey;
+}
+
+export function getNextCheckInReward(
+  state: ProgressionState,
+  dateKey: string = getTodayDateKey()
+): { nextStreak: number; coinsReward: number; alreadyClaimed: boolean } {
+  const alreadyClaimed = state.lastCheckInDateKey === dateKey;
+  if (alreadyClaimed) {
+    const safeStreak = Math.max(1, state.checkInStreak || 1);
+    const idx = Math.min(safeStreak - 1, DAILY_CHECKIN_REWARDS.length - 1);
+    return { nextStreak: safeStreak, coinsReward: DAILY_CHECKIN_REWARDS[idx], alreadyClaimed: true };
+  }
+  const prevKey = getPreviousDateKey(dateKey);
+  const continued = state.lastCheckInDateKey === prevKey;
+  const nextStreak = continued ? Math.max(1, state.checkInStreak) + 1 : 1;
+  const idx = Math.min(nextStreak - 1, DAILY_CHECKIN_REWARDS.length - 1);
+  return { nextStreak, coinsReward: DAILY_CHECKIN_REWARDS[idx], alreadyClaimed: false };
+}
+
+export function claimDailyCheckInBonus(
+  state: ProgressionState,
+  dateKey: string = getTodayDateKey()
+): { nextState: ProgressionState; claimed: boolean; coinsAwarded: number; streak: number } {
+  const preview = getNextCheckInReward(state, dateKey);
+  if (preview.alreadyClaimed) {
+    return { nextState: state, claimed: false, coinsAwarded: 0, streak: preview.nextStreak };
+  }
+  return {
+    nextState: {
+      ...state,
+      coins: (state.coins ?? 0) + preview.coinsReward,
+      checkInStreak: preview.nextStreak,
+      lastCheckInDateKey: dateKey,
+    },
+    claimed: true,
+    coinsAwarded: preview.coinsReward,
+    streak: preview.nextStreak,
+  };
+}
+
+export function purchaseBanner(state: ProgressionState, id: StudioBannerId): ProgressionState | null {
+  const meta = STUDIO_BANNERS.find((b) => b.id === id);
+  if (!meta) return null;
+  if (state.unlockedBannerIds.includes(id)) {
+    return { ...state, selectedBannerId: id };
+  }
+  if (state.coins < meta.coinCost) return null;
+  return {
+    ...state,
+    coins: state.coins - meta.coinCost,
+    unlockedBannerIds: [...state.unlockedBannerIds, id],
+    selectedBannerId: id,
+  };
+}
+
+export function purchaseTitle(state: ProgressionState, id: StudioTitleId): ProgressionState | null {
+  const meta = STUDIO_TITLES.find((t) => t.id === id);
+  if (!meta) return null;
+  if (state.unlockedTitleIds.includes(id)) {
+    return { ...state, selectedTitleId: id };
+  }
+  if (state.coins < meta.coinCost) return null;
+  return {
+    ...state,
+    coins: state.coins - meta.coinCost,
+    unlockedTitleIds: [...state.unlockedTitleIds, id],
+    selectedTitleId: id,
+  };
 }
 
 export function hasUnlockedExtra(state: ProgressionState, id: StudioExtraId): boolean {
@@ -998,11 +1387,23 @@ export function evaluateProgressionRun(
       records['dusk-archery'].bestValue >= 650 ||
       records['dusk-archery'].clears >= 1
   );
+  checkMilestone(
+    'abyss-navigator',
+    (run.moduleId === 'abyssal-trench' && (run.value >= 700 || run.cleared)) ||
+      records['abyssal-trench'].bestValue >= 700 ||
+      records['abyssal-trench'].clears >= 1
+  );
 
   const activeMod = isModifierUnlocked(prev.selectedModifierId, prev.xp)
     ? getStudioModifierById(prev.selectedModifierId)
     : STUDIO_MODIFIERS[0];
   xpGained = Math.round(xpGained * activeMod.xpMultiplier);
+
+  const streakMultiplier = getPlayStreakMultiplier(prev.checkInStreak);
+  const dailyBundleBonusCoins =
+    dailyDoneSet.size >= 3 && prev.dailyBundleClaimedDateKey !== dateKey
+      ? DAILY_BUNDLE_BONUS_COINS
+      : 0;
 
   const scoreBonusCoins = Math.min(60, Math.floor(Math.max(0, run.value) / 200) * 10);
   const rawCoins =
@@ -1010,7 +1411,7 @@ export function evaluateProgressionRun(
     scoreBonusCoins +
     newlyCompletedTasks.length * 45 +
     newlyUnlockedMilestones.length * 35;
-  const coinsGained = Math.round(rawCoins * activeMod.xpMultiplier);
+  const coinsGained = Math.round(rawCoins * activeMod.xpMultiplier * streakMultiplier) + dailyBundleBonusCoins;
 
   const nextXp = prev.xp + xpGained;
   const nextState: ProgressionState = {
@@ -1022,6 +1423,8 @@ export function evaluateProgressionRun(
     unlockedMilestoneIds: Array.from(unlockedSet),
     dailyDateKey: dateKey,
     completedDailyIds: Array.from(dailyDoneSet),
+    dailyBundleClaimedDateKey:
+      dailyBundleBonusCoins > 0 ? dateKey : prev.dailyBundleClaimedDateKey,
   };
 
   const newlyUnlockedThemes = getUnlockedThemes(nextXp).filter((t) => !prevThemes.has(t.id));
@@ -1030,10 +1433,131 @@ export function evaluateProgressionRun(
     nextState,
     xpGained,
     coinsGained,
+    dailyBundleBonusCoins,
+    streakMultiplier,
     newlyUnlockedMilestones,
     newlyCompletedTasks,
     newlyUnlockedThemes,
   };
+}
+
+export function getWardrobeUnlockedCount(state: ProgressionState): number {
+  return (
+    state.unlockedAvatarIds.length +
+    state.unlockedFrameIds.length +
+    state.unlockedBannerIds.length +
+    state.unlockedTitleIds.length
+  );
+}
+
+export function getCollectionTrophyProgress(state: ProgressionState): Array<
+  CollectionTrophyDef & {
+    current: number;
+    unlocked: boolean;
+    claimed: boolean;
+  }
+> {
+  const extrasCount = state.unlockedExtraIds.length;
+  const wardrobeCount = getWardrobeUnlockedCount(state);
+  const claimedSet = new Set(state.claimedCollectionIds ?? []);
+
+  return COLLECTION_TROPHIES.map((def) => {
+    const current = def.category === 'extras' ? extrasCount : wardrobeCount;
+    const unlocked = current >= def.target;
+    return {
+      ...def,
+      current: Math.min(def.target, current),
+      unlocked,
+      claimed: claimedSet.has(def.id),
+    };
+  });
+}
+
+export function getClaimableCollectionCount(state: ProgressionState): number {
+  return getCollectionTrophyProgress(state).filter((t) => t.unlocked && !t.claimed).length;
+}
+
+export function claimCollectionTrophy(
+  state: ProgressionState,
+  trophyId: string
+): { nextState: ProgressionState; claimed: boolean; coinsAwarded: number } {
+  const status = getCollectionTrophyProgress(state).find((t) => t.id === trophyId);
+  if (!status || !status.unlocked || status.claimed) {
+    return { nextState: state, claimed: false, coinsAwarded: 0 };
+  }
+  return {
+    nextState: {
+      ...state,
+      coins: (state.coins ?? 0) + status.coinsReward,
+      claimedCollectionIds: [...(state.claimedCollectionIds ?? []), trophyId],
+    },
+    claimed: true,
+    coinsAwarded: status.coinsReward,
+  };
+}
+
+export function getModuleMasteryTier(stat: {
+  runs: number;
+  clears: number;
+  bestValue: number;
+  bestTimeMs?: number | null;
+}): ModuleMasteryMeta {
+  const hasTime = typeof stat.bestTimeMs === 'number' && stat.bestTimeMs > 0;
+  if (stat.clears >= 5 || stat.bestValue >= 2000 || (hasTime && stat.clears >= 3)) {
+    return { tier: 'apex', label: 'Apex', colorHex: '#FACC15', nextHint: 'Peak mastery' };
+  }
+  if (stat.clears >= 3 || stat.bestValue >= 1200 || (hasTime && stat.clears >= 2)) {
+    return { tier: 'gold', label: 'Gold', colorHex: '#F59E0B', nextHint: '5 clears or 2,000+ for Apex' };
+  }
+  if (stat.clears >= 1 || stat.bestValue >= 600) {
+    return { tier: 'silver', label: 'Silver', colorHex: '#CBD5E1', nextHint: '3 clears or 1,200+ for Gold' };
+  }
+  if (stat.runs >= 1) {
+    return { tier: 'bronze', label: 'Bronze', colorHex: '#D97706', nextHint: '1 clear or 600+ for Silver' };
+  }
+  return { tier: 'none', label: 'Unranked', colorHex: '#64748B', nextHint: 'Log 1 run for Bronze' };
+}
+
+export function getStudioMasterySummary(records: ModuleRecords): StudioMasterySummary {
+  let apex = 0;
+  let gold = 0;
+  let silver = 0;
+  let bronze = 0;
+  let unplayed = 0;
+  const entries = Object.values(records);
+  for (const r of entries) {
+    const m = getModuleMasteryTier(r);
+    if (m.tier === 'apex') apex++;
+    else if (m.tier === 'gold') gold++;
+    else if (m.tier === 'silver') silver++;
+    else if (m.tier === 'bronze') bronze++;
+    else unplayed++;
+  }
+  const total = entries.length || 30;
+  const weighted = apex * 1 + gold * 0.75 + silver * 0.5 + bronze * 0.25;
+  return {
+    apex,
+    gold,
+    silver,
+    bronze,
+    unplayed,
+    total,
+    masteredPct: Math.round((weighted / total) * 100),
+  };
+}
+
+export function getMasteryRankValue(stat: {
+  runs: number;
+  clears: number;
+  bestValue: number;
+  bestTimeMs?: number | null;
+}): number {
+  const t = getModuleMasteryTier(stat).tier;
+  if (t === 'apex') return 4;
+  if (t === 'gold') return 3;
+  if (t === 'silver') return 2;
+  if (t === 'bronze') return 1;
+  return 0;
 }
 
 export function subscribeProgression(cb: (state: ProgressionState) => void): () => void {

@@ -17,7 +17,11 @@ import {
 } from '../../engines/strata-breaker/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -26,6 +30,7 @@ import {
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface StrataBreaker3DProps {
   phase: ShellPhase;
@@ -151,6 +156,15 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
   const stateRef = useRef<StrataState>(createStrataState(0));
   const phaseRef = useRef<ShellPhase>(phase);
   const endCallbackRef = useRef(onSessionEnd);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const endSentRef = useRef(false);
 
   const pointerTargetXRef = useRef<number | null>(null);
@@ -212,14 +226,20 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x090e1a,
-      fogColor: 0x090e1a,
+      backgroundColor: isMaster ? 0x100720 : 0x090e1a,
+      fogColor: isMaster ? 0x100720 : 0x090e1a,
       fogNear: 30,
       fogFar: 65,
-      envTheme: 'studio',
-      exposure: 1.18,
-      bloom: { strength: 0.36, radius: 0.42, threshold: 0.84 },
+      envTheme: isMaster ? 'neon' : 'studio',
+      exposure: isMaster ? 1.24 : 1.18,
+      bloom: {
+        strength: isMaster ? 0.54 : 0.36,
+        radius: 0.46,
+        threshold: isMaster ? 0.74 : 0.84,
+      },
     });
     const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
 
@@ -228,14 +248,14 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
     camera.lookAt(0, 0, 0.0);
 
     addThreePointLighting(scene, {
-      hemiSky: 0x9ec5ff,
-      hemiGround: 0x0b101d,
-      hemiIntensity: 0.62,
-      keyColor: 0xfff5e4,
-      keyIntensity: 1.8,
+      hemiSky: isMaster ? 0xe879f9 : 0x9ec5ff,
+      hemiGround: isMaster ? 0x190b33 : 0x0b101d,
+      hemiIntensity: isMaster ? 0.68 : 0.62,
+      keyColor: isMaster ? 0xf5d0fe : 0xfff5e4,
+      keyIntensity: isMaster ? 2.0 : 1.8,
       keyPos: [10, 24, 14],
-      rimColor: 0x38bdf8,
-      rimIntensity: 1.15,
+      rimColor: isMaster ? 0x22d3ee : 0x38bdf8,
+      rimIntensity: isMaster ? 1.4 : 1.15,
       rimPos: [-14, 12, -16],
       shadowBounds: 18,
       shadowMapSize: isSoftwareGl ? 1024 : 2048,
@@ -245,8 +265,9 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
     const deckTex = createObsidianDeckTexture(maxAnisotropy);
     const deckMat = new THREE.MeshStandardMaterial({
       map: deckTex,
-      roughness: 0.78,
-      metalness: 0.22,
+      color: isMaster ? 0x7c3aed : 0xffffff,
+      roughness: isMaster ? 0.62 : 0.78,
+      metalness: isMaster ? 0.34 : 0.22,
     });
     const deck = new THREE.Mesh(
       new THREE.BoxGeometry(ARENA_HALF_W * 2 + 0.6, 0.6, ARENA_HEIGHT + 0.6),
@@ -581,12 +602,15 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
             endSentRef.current = true;
             const won = ev.type === 'victory';
             soundEngine.play(won ? 'win' : 'end');
+            const finalScore = isMaster ? Math.round(st.score * 1.25) : st.score;
             endCallbackRef.current({
-              score: st.score,
+              score: finalScore,
               won,
-              summaryLabel: won ? 'ALL 6 STAGES CLEARED' : `REACHED STAGE ${st.stageIndex + 1}`,
+              summaryLabel: `${isMaster ? 'Neon Prism · ' : ''}${
+                won ? 'ALL 6 STAGES CLEARED' : `REACHED STAGE ${st.stageIndex + 1}`
+              }`,
               metrics: [
-                { label: 'SCORE', value: st.score.toLocaleString() },
+                { label: 'SCORE', value: finalScore.toLocaleString() },
                 { label: 'STAGE', value: `${st.stageIndex + 1}/${STRATA_STAGES.length}` },
                 { label: 'SHATTERED', value: String(st.bricksBroken) },
                 { label: 'MAX COMBO', value: `${st.maxCombo}×` },
@@ -714,7 +738,7 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
       ro.disconnect();
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#090e1a] select-none">
@@ -741,6 +765,15 @@ export function StrataBreaker3D({ phase, runId, onSessionEnd }: StrataBreaker3DP
                 </div>
               )}
             </div>
+            <StagePackBar
+              defaultLabel="Obsidian Deck"
+              masterLabel="Neon Prism"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-fuchsia-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {hud.activeBuffs.length > 0 && (

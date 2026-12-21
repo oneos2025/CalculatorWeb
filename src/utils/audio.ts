@@ -377,6 +377,66 @@ class SoundEngine {
         break;
     }
   }
+
+  playExtraCue(extraId: string): void {
+    const ctx = this.getContext(true);
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+    const tone = (
+      freqStart: number,
+      freqEnd: number,
+      duration: number,
+      type: OscillatorType,
+      gainPeak: number,
+      delay = 0
+    ) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(40, freqStart), now + delay);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + delay + duration);
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + duration + 0.02);
+    };
+
+    switch (extraId) {
+      case 'trail-aurora':
+      case 'drift-prism-ice':
+      case 'hexa-aurora-crystal':
+        tone(660, 1046, 0.12, 'sine', 0.05, 0);
+        tone(990, 1320, 0.16, 'triangle', 0.04, 0.04);
+        break;
+      case 'trail-solar':
+        tone(280, 740, 0.14, 'sawtooth', 0.035, 0);
+        tone(560, 880, 0.14, 'sine', 0.045, 0.03);
+        break;
+      case 'arrow-gilded':
+        tone(520, 780, 0.1, 'triangle', 0.055, 0);
+        tone(1040, 1180, 0.16, 'sine', 0.045, 0.035);
+        break;
+      case 'car-obsidian':
+        tone(180, 620, 0.16, 'sawtooth', 0.035, 0);
+        tone(360, 820, 0.14, 'triangle', 0.035, 0.04);
+        break;
+      case 'chess-marble-obsidian':
+        tone(420, 310, 0.09, 'triangle', 0.06, 0);
+        tone(840, 620, 0.11, 'sine', 0.035, 0.02);
+        break;
+      case 'sub-bathysphere-gold':
+        tone(880, 1175, 0.18, 'sine', 0.06, 0);
+        tone(1320, 990, 0.28, 'triangle', 0.04, 0.06);
+        break;
+      default:
+        tone(580, 880, 0.1, 'sine', 0.05, 0);
+        break;
+    }
+  }
 }
 
 export const soundEngine = new SoundEngine();

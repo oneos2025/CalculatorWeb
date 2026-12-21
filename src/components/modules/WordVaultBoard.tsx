@@ -13,9 +13,11 @@ import {
   WordVaultState,
 } from '../../engines/word-vault/engine';
 import { soundEngine } from '../../utils/audio';
+import { loadProgression, subscribeProgression } from '../../utils/progression';
 import { createMetalPBRTextures } from '../../utils/threeMaterials';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface WordVaultBoardProps {
   phase: ShellPhase;
@@ -84,6 +86,15 @@ interface CubeVisual {
 export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardProps) {
   const [state, setState] = useState<WordVaultState>(() => createWordVaultState());
   const [wordsSolved, setWordsSolved] = useState(0);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   const mountRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
@@ -123,12 +134,16 @@ export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardPro
     (finalState: WordVaultState, solvedCount: number) => {
       if (reportedRef.current) return;
       reportedRef.current = true;
+      const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+      const finalScore = isMaster ? Math.round(finalState.score * 1.25) : finalState.score;
       onSessionEndRef.current({
-        score: finalState.score,
+        score: finalScore,
         won: solvedCount > 0 || finalState.won,
-        summaryLabel: `${solvedCount} ${solvedCount === 1 ? 'Word' : 'Words'} Unlocked · Target: ${finalState.targetWord}`,
+        summaryLabel: `${isMaster ? 'Gold Cipher · ' : ''}${solvedCount} ${
+          solvedCount === 1 ? 'Word' : 'Words'
+        } Unlocked · Target: ${finalState.targetWord}`,
         metrics: [
-          { label: 'Score', value: finalState.score.toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Solved', value: String(solvedCount) },
           { label: 'Guesses', value: `${finalState.guesses.length}/${MAX_GUESSES}` },
         ],
@@ -211,11 +226,17 @@ export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardPro
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x0d1016,
-      exposure: 0.96,
-      envTheme: 'neon',
-      bloom: { strength: 0.16, radius: 0.3, threshold: 0.9 },
+      backgroundColor: isMaster ? 0x16110a : 0x0d1016,
+      exposure: isMaster ? 1.18 : 0.96,
+      envTheme: isMaster ? 'warm-parlor' : 'neon',
+      bloom: {
+        strength: isMaster ? 0.36 : 0.16,
+        radius: 0.38,
+        threshold: isMaster ? 0.8 : 0.9,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'wordvault-canvas');
@@ -224,14 +245,18 @@ export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardPro
     camera.position.set(0, -0.35, 13.4);
     camera.lookAt(0, 0, 0);
 
-    const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.92);
+    const hemi = new THREE.HemisphereLight(
+      isMaster ? 0xfef3c7 : 0xe2e8f0,
+      isMaster ? 0x291a0d : 0x1e293b,
+      isMaster ? 0.98 : 0.92
+    );
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.38);
+    const keyLight = new THREE.DirectionalLight(isMaster ? 0xffe4a0 : 0xfffbeb, isMaster ? 1.7 : 1.38);
     keyLight.position.set(5, 8, 12);
     scene.add(keyLight);
 
-    const steelPbr = createMetalPBRTextures('#2c3a52', maxAnisotropy, 2, 2);
+    const steelPbr = createMetalPBRTextures(isMaster ? '#5c4628' : '#2c3a52', maxAnisotropy, 2, 2);
 
     // Metallic Vault Backing Bezel
     const vaultFrame = new THREE.Mesh(
@@ -459,7 +484,7 @@ export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardPro
       bodyMatCache.forEach((m) => m.dispose());
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   return (
     <div className="w-full h-full bg-[#0D1016] flex flex-col items-center justify-between sm:justify-center pt-16 pb-3 px-2.5 sm:p-5 overflow-y-auto touch-manipulation select-none">
@@ -493,6 +518,18 @@ export function WordVaultBoard({ phase, runId, onSessionEnd }: WordVaultBoardPro
           <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{state.hintUsed ? 'Clue Used' : 'Clue'}</span>
         </button>
+      </div>
+
+      <div className="mt-2 shrink-0">
+        <StagePackBar
+          defaultLabel="Steel Vault"
+          masterLabel="Gold Cipher"
+          activePack={packId}
+          unlocked={masterUnlocked}
+          unlockPts={400}
+          masterAccentClass="bg-amber-400 text-[#0A0D13]"
+          onSelect={setPackId}
+        />
       </div>
 
       {/* Status Notice */}

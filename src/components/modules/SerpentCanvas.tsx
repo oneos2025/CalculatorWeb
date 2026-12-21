@@ -11,11 +11,16 @@ import {
 } from '../../engines/serpent/engine';
 import { soundEngine } from '../../utils/audio';
 import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createMetalPBRTextures, createStoneMasonryTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface SerpentCanvasProps {
   phase: ShellPhase;
@@ -48,6 +53,15 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
   const stateRef = useRef<SerpentState>(createSerpentState(false));
   const [wrapWalls, setWrapWalls] = useState(false);
   const [started, setStarted] = useState(false);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   const scoreRef = useRef<HTMLSpanElement>(null);
   const lengthRef = useRef<HTMLSpanElement>(null);
@@ -94,12 +108,18 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x0a0e16,
+      backgroundColor: isMaster ? 0x05140f : 0x0a0e16,
       fogExp2: 0.011,
-      exposure: 1.16,
-      envTheme: 'warm-parlor',
-      bloom: { strength: 0.38, radius: 0.4, threshold: 0.84 },
+      exposure: isMaster ? 1.24 : 1.16,
+      envTheme: isMaster ? 'neon' : 'warm-parlor',
+      bloom: {
+        strength: isMaster ? 0.52 : 0.38,
+        radius: 0.45,
+        threshold: isMaster ? 0.78 : 0.84,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'serpent-canvas');
@@ -109,10 +129,10 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
     camera.lookAt(0, -0.3, 0.5);
 
     // Studio Lighting
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9);
+    const hemi = new THREE.HemisphereLight(isMaster ? 0xa7f3d0 : 0xdbeafe, isMaster ? 0x064e3b : 0x1e293b, 0.9);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    const keyLight = new THREE.DirectionalLight(isMaster ? 0xecfdf5 : 0xfff7ed, isMaster ? 2.35 : 2.2);
     keyLight.position.set(12, 24, 14);
     if (!studio.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -125,13 +145,23 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x34d399, 0.85);
+    const rimLight = new THREE.DirectionalLight(isMaster ? 0x2dd4bf : 0x34d399, isMaster ? 1.25 : 0.85);
     rimLight.position.set(-14, 10, -14);
     scene.add(rimLight);
 
-    const stonePbr = createStoneMasonryTextures(maxAnisotropy, 6, 6, [44, 54, 68]);
-    const plinthStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 3, [28, 36, 48]);
-    const metalPbr = createMetalPBRTextures('#334155', maxAnisotropy, 2, 2);
+    const stonePbr = createStoneMasonryTextures(
+      maxAnisotropy,
+      6,
+      6,
+      isMaster ? [24, 62, 52] : [44, 54, 68]
+    );
+    const plinthStonePbr = createStoneMasonryTextures(
+      maxAnisotropy,
+      3,
+      3,
+      isMaster ? [12, 36, 30] : [28, 36, 48]
+    );
+    const metalPbr = createMetalPBRTextures(isMaster ? '#1f4a3f' : '#334155', maxAnisotropy, 2, 2);
 
     // Temple Sanctuary Stone Courtyard Surrounding Arena
     const courtyardFloor = new THREE.Mesh(
@@ -455,13 +485,14 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
 
         if (s.ended && !reportedRef.current) {
           reportedRef.current = true;
+          const finalScore = isMaster ? Math.round(s.score * 1.25) : s.score;
           setTimeout(() => {
             onSessionEndRef.current({
-              score: s.score,
+              score: finalScore,
               won: s.applesEaten >= 15,
-              summaryLabel: `${s.applesEaten} Apples · Final Length ${s.snake.length}`,
+              summaryLabel: `${isMaster ? 'Emerald Citadel · ' : ''}${s.applesEaten} Apples · Final Length ${s.snake.length}`,
               metrics: [
-                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Length', value: String(s.snake.length) },
                 { label: 'Apples', value: String(s.applesEaten) },
               ],
@@ -579,7 +610,7 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
       shadowTex.dispose();
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   return (
     <div className="w-full h-full bg-[#0B0F17] flex flex-col items-center justify-center pt-16 pb-3 px-3 sm:p-5 overflow-hidden touch-none select-none">
@@ -622,6 +653,18 @@ export function SerpentCanvas({ phase, runId, touchControls: showTouch, onSessio
         >
           Walls: {wrapWalls ? 'Wrap' : 'Solid'}
         </button>
+      </div>
+
+      <div className="mb-2 shrink-0">
+        <StagePackBar
+          defaultLabel="Stone Plinth"
+          masterLabel="Emerald Citadel"
+          activePack={packId}
+          unlocked={masterUnlocked}
+          unlockPts={400}
+          masterAccentClass="bg-emerald-400 text-[#0A0D13]"
+          onSelect={setPackId}
+        />
       </div>
 
       {/* 3D Arena Stage */}

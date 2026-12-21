@@ -8,11 +8,16 @@ import {
   stepCinderLeap,
 } from '../../engines/cinder-leap/engine';
 import { soundEngine } from '../../utils/audio';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createSkyGradientDome, createStoneMasonryTextures } from '../../utils/threeMaterials';
 import { createBeveledBox, createMountainRing, updateShaderTime } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface CinderLeapCanvasProps {
   phase: ShellPhase;
@@ -99,6 +104,15 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
   const comboRef = useRef<HTMLSpanElement>(null);
   const dashStateRef = useRef<HTMLSpanElement>(null);
   const [hearts, setHearts] = useState(3);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
@@ -129,13 +143,19 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x111726,
-      fogColor: 0x1e1d36,
-      fogExp2: 0.0068,
-      exposure: 1.15,
+      backgroundColor: isMaster ? 0x16090e : 0x111726,
+      fogColor: isMaster ? 0x3b1219 : 0x1e1d36,
+      fogExp2: isMaster ? 0.0072 : 0.0068,
+      exposure: isMaster ? 1.22 : 1.15,
       envTheme: 'sunset',
-      bloom: { strength: 0.4, radius: 0.42, threshold: 0.84 },
+      bloom: {
+        strength: isMaster ? 0.54 : 0.4,
+        radius: 0.45,
+        threshold: isMaster ? 0.78 : 0.84,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'cinder-leap-canvas');
@@ -144,11 +164,15 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     camera.position.set(-2.5, 3.2, 34.5);
     camera.lookAt(1.5, 0.6, 0);
 
-    // Dusk lighting
-    const hemi = new THREE.HemisphereLight(0xc7d2fe, 0x422a22, 0.98);
+    // Dusk / Caldera lighting
+    const hemi = new THREE.HemisphereLight(
+      isMaster ? 0xfda4af : 0xc7d2fe,
+      isMaster ? 0x3b1109 : 0x422a22,
+      isMaster ? 0.92 : 0.98
+    );
     scene.add(hemi);
 
-    const sunLight = new THREE.DirectionalLight(0xffb570, 2.35);
+    const sunLight = new THREE.DirectionalLight(isMaster ? 0xfb923c : 0xffb570, isMaster ? 2.6 : 2.35);
     sunLight.position.set(22, 26, 22);
     if (!studio.isSoftwareGl) {
       sunLight.castShadow = true;
@@ -163,18 +187,23 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     }
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.82);
+    const rimLight = new THREE.DirectionalLight(isMaster ? 0x22d3ee : 0x7dd3fc, isMaster ? 1.15 : 0.82);
     rimLight.position.set(-18, 10, -14);
     scene.add(rimLight);
 
     // Atmospheric twilight sky dome + crescent moon + distant city mountains
-    const skyDome = createSkyGradientDome('#0c1022', '#261e40', '#7c342e', {
-      sunDir: [0.5, 0.16, -0.84],
-      sunColor: 0xfb923c,
-      cloudDensity: 0.62,
-      starDensity: 0.45,
-      radius: 210,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#12050d' : '#0c1022',
+      isMaster ? '#5c141d' : '#261e40',
+      isMaster ? '#ea580c' : '#7c342e',
+      {
+        sunDir: [0.5, 0.16, -0.84],
+        sunColor: isMaster ? 0xfef08a : 0xfb923c,
+        cloudDensity: isMaster ? 0.5 : 0.62,
+        starDensity: isMaster ? 0.68 : 0.45,
+        radius: 210,
+      }
+    );
     scene.add(skyDome);
 
     const distantPeaks = createMountainRing({
@@ -578,13 +607,14 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
 
         if (s.ended && !reportedRef.current) {
           reportedRef.current = true;
+          const finalScore = isMaster ? Math.round(s.score * 1.25) : s.score;
           setTimeout(() => {
             onSessionEndRef.current({
-              score: s.score,
+              score: finalScore,
               won: s.distance >= 400,
-              summaryLabel: `${Math.round(s.distance)}m Traversed · ${s.embersCount} Embers Collected`,
+              summaryLabel: `${isMaster ? 'Obsidian Caldera · ' : ''}${Math.round(s.distance)}m Traversed · ${s.embersCount} Embers Collected`,
               metrics: [
-                { label: 'Score', value: s.score.toLocaleString() },
+                { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Distance', value: `${Math.round(s.distance)}m` },
                 { label: 'Embers', value: String(s.embersCount) },
               ],
@@ -767,7 +797,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       moteMat.dispose();
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   return (
     <div className="relative w-full h-full bg-[#111726] overflow-hidden touch-none select-none">
@@ -821,6 +851,18 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
                 READY
               </span>
             </div>
+          </div>
+
+          <div className="absolute top-[7.5rem] left-3 sm:top-[5.4rem] sm:left-4 z-10">
+            <StagePackBar
+              defaultLabel="Twilight Ridge"
+              masterLabel="Obsidian Caldera"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={400}
+              masterAccentClass="bg-orange-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {showTouch && phase === 'active' && (

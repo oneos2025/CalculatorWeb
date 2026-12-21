@@ -1118,7 +1118,11 @@ export function DuskArchery3D({ phase, runId, touchControls = false, onSessionEn
       // Process sound & particle events
       for (const ev of st.events) {
         if (ev.type === 'release') {
-          soundEngine.play('shoot');
+          const p = loadProgression();
+          if (isExtraEquipped(p, 'arrow-gilded')) soundEngine.playExtraCue('arrow-gilded');
+          else if (isExtraEquipped(p, 'trail-aurora')) soundEngine.playExtraCue('trail-aurora');
+          else if (isExtraEquipped(p, 'trail-solar')) soundEngine.playExtraCue('trail-solar');
+          else soundEngine.play('shoot');
           triggerGamepadRumble('light');
         } else if (ev.type === 'hit') {
           soundEngine.play(ev.isBell ? 'collect' : ev.isBullseye ? 'win' : 'hit');

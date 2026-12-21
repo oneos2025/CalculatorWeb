@@ -22,6 +22,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface FairwayLinks3DProps {
   phase: ShellPhase;
@@ -156,6 +157,11 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
   const [playerCount, setPlayerCount] = useState<1 | 2>(1);
   const playerCountRef = useRef<1 | 2>(playerCount);
   playerCountRef.current = playerCount;
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
 
   const [hud, setHud] = useState({
     hole: 1,
@@ -175,41 +181,56 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
   });
 
   useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
+
+  useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0f253d,
-      fogColor: 0x7cb0d4,
-      fogExp2: 0.0052,
-      exposure: 1.12,
-      envTheme: 'coastal',
-      bloom: { strength: 0.28, radius: 0.4, threshold: 0.9 },
+      backgroundColor: isMaster ? 0x1a0f1c : 0x0f253d,
+      fogColor: isMaster ? 0xc26e52 : 0x7cb0d4,
+      fogExp2: isMaster ? 0.0056 : 0.0052,
+      exposure: isMaster ? 1.18 : 1.12,
+      envTheme: isMaster ? 'sunset' : 'coastal',
+      bloom: {
+        strength: isMaster ? 0.42 : 0.28,
+        radius: 0.44,
+        threshold: isMaster ? 0.82 : 0.9,
+      },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#14355e', '#65a2cf', '#fbd09d', {
-      cloudDensity: 0.62,
-      starDensity: 0,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#1f1636' : '#14355e',
+      isMaster ? '#b54c54' : '#65a2cf',
+      isMaster ? '#fcd39d' : '#fbd09d',
+      {
+        cloudDensity: isMaster ? 0.52 : 0.62,
+        starDensity: isMaster ? 0.35 : 0,
+      }
+    );
     scene.add(skyDome);
     addAtmosphericSkyElements(scene, {
-      sunPos: [70, 58, -145],
-      sunColor: 'rgba(255, 240, 198, 0.94)',
+      sunPos: isMaster ? [55, 22, -145] : [70, 58, -145],
+      sunColor: isMaster ? 'rgba(255, 198, 132, 0.96)' : 'rgba(255, 240, 198, 0.94)',
       cloudCount: 9,
       cloudRadius: 165,
       cloudY: 48,
     });
 
     addThreePointLighting(scene, {
-      keyColor: 0xffe4b8,
-      keyIntensity: 2.45,
-      keyPos: [22, 36, 18],
-      hemiSky: 0xbae6fd,
-      hemiGround: 0x14532d,
-      hemiIntensity: 0.78,
-      rimColor: 0xfbbf24,
-      rimIntensity: 0.72,
+      keyColor: isMaster ? 0xffb878 : 0xffe4b8,
+      keyIntensity: isMaster ? 2.55 : 2.45,
+      keyPos: isMaster ? [32, 22, 18] : [22, 36, 18],
+      hemiSky: isMaster ? 0xfda4af : 0xbae6fd,
+      hemiGround: isMaster ? 0x3b1f16 : 0x14532d,
+      hemiIntensity: isMaster ? 0.72 : 0.78,
+      rimColor: isMaster ? 0x38bdf8 : 0xfbbf24,
+      rimIntensity: isMaster ? 0.95 : 0.72,
       shadowBounds: 30,
       castShadow: !isSoftwareGl,
     });
@@ -614,14 +635,15 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
       const p2 = playerTotalStrokes[1];
       const bestStrokes = is2P ? Math.min(p1, p2) : p1;
       const diff = bestStrokes - totalPar;
-      const score = Math.max(250, 2600 - diff * 220);
+      const baseScore = Math.max(250, 2600 - diff * 220);
+      const score = isMaster ? Math.round(baseScore * 1.25) : baseScore;
       const rel = diff === 0 ? 'Even Par' : diff < 0 ? `${diff} Under Par` : `+${diff} Over Par`;
       onSessionEndRef.current({
         score,
         won: is2P ? p1 !== p2 : diff <= 2,
         summaryLabel: is2P
-          ? `2-Seat Course Complete: S1 ${p1} vs S2 ${p2} (${p1 < p2 ? 'Seat 1 Wins' : p2 < p1 ? 'Seat 2 Wins' : 'Tied Match'})`
-          : `Completed ${HOLES.length} coastal holes in ${p1} strokes (${rel})`,
+          ? `${isMaster ? 'Golden Hour · ' : ''}2-Seat Course Complete: S1 ${p1} vs S2 ${p2} (${p1 < p2 ? 'Seat 1 Wins' : p2 < p1 ? 'Seat 2 Wins' : 'Tied Match'})`
+          : `${isMaster ? 'Golden Hour · ' : ''}Completed ${HOLES.length} coastal holes in ${p1} strokes (${rel})`,
         metrics: is2P
           ? [
               { label: 'S1 Strokes', value: `${p1}` },
@@ -829,7 +851,7 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId, playerCount]);
+  }, [runId, playerCount, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -860,6 +882,16 @@ export function FairwayLinks3D({ phase, runId, onSessionEnd }: FairwayLinks3DPro
                 <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.power}%</div>
               </div>
             </div>
+
+            <StagePackBar
+              defaultLabel="Coastal Day"
+              masterLabel="Golden Hour"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={400}
+              masterAccentClass="bg-amber-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
 
             <div className="pointer-events-auto flex items-center gap-1 p-1 bg-[#0E131D]/90 border border-white/15 rounded-lg w-fit">
               <button

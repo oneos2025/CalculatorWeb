@@ -13,6 +13,7 @@ import {
 } from '../../engines/aether-relay/engine';
 import { soundEngine } from '../../utils/audio';
 import { triggerGamepadRumble } from '../../utils/gamepad';
+import { loadProgression, subscribeProgression } from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -21,6 +22,7 @@ import {
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface AetherRelay3DProps {
   phase: ShellPhase;
@@ -55,6 +57,15 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
   const stateRef = useRef<AetherState>(createAetherState(0));
   const phaseRef = useRef<ShellPhase>(phase);
   const endCallbackRef = useRef(onSessionEnd);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const clearedSetRef = useRef<Set<number>>(new Set());
   const totalMovesRef = useRef(0);
   const camViewRef = useRef<'iso' | 'top'>('iso');
@@ -148,10 +159,14 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
 
   const handleCompleteRun = () => {
     const cleared = clearedSetRef.current.size;
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+    const baseScore = cleared * 500 + Math.max(0, 800 - totalMovesRef.current * 15);
     endCallbackRef.current({
-      score: cleared * 500 + Math.max(0, 800 - totalMovesRef.current * 15),
+      score: isMaster ? Math.round(baseScore * 1.25) : baseScore,
       won: cleared === AETHER_LEVELS.length,
-      summaryLabel: cleared === AETHER_LEVELS.length ? 'BENCH CALIBRATED' : `${cleared}/8 STAGES SOLVED`,
+      summaryLabel: `${isMaster ? 'Aurora Lab · ' : ''}${
+        cleared === AETHER_LEVELS.length ? 'BENCH CALIBRATED' : `${cleared}/8 STAGES SOLVED`
+      }`,
       metrics: [
         { label: 'SOLVED', value: `${cleared}/${AETHER_LEVELS.length}` },
         { label: 'TOTAL MOVES', value: String(totalMovesRef.current) },
@@ -164,14 +179,20 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x0b1019,
-      fogColor: 0x0b1019,
+      backgroundColor: isMaster ? 0x04121d : 0x0b1019,
+      fogColor: isMaster ? 0x061b29 : 0x0b1019,
       fogNear: 24,
       fogFar: 58,
-      envTheme: 'studio',
-      exposure: 1.15,
-      bloom: { strength: 0.42, radius: 0.45, threshold: 0.8 },
+      envTheme: isMaster ? 'neon' : 'studio',
+      exposure: isMaster ? 1.22 : 1.15,
+      bloom: {
+        strength: isMaster ? 0.56 : 0.42,
+        radius: 0.48,
+        threshold: isMaster ? 0.74 : 0.8,
+      },
     });
     const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
 
@@ -180,20 +201,25 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
     camera.lookAt(0, 0.2, 0.2);
 
     addThreePointLighting(scene, {
-      hemiSky: 0xcbd5e1,
-      hemiGround: 0x111827,
-      hemiIntensity: 0.72,
-      keyColor: 0xfff3de,
-      keyIntensity: 2.15,
+      hemiSky: isMaster ? 0x5eead4 : 0xcbd5e1,
+      hemiGround: isMaster ? 0x071a26 : 0x111827,
+      hemiIntensity: isMaster ? 0.78 : 0.72,
+      keyColor: isMaster ? 0xdff8ff : 0xfff3de,
+      keyIntensity: isMaster ? 2.25 : 2.15,
       keyPos: [10, 18, 12],
-      rimColor: 0x38bdf8,
-      rimIntensity: 1.1,
+      rimColor: isMaster ? 0x2dd4bf : 0x38bdf8,
+      rimIntensity: isMaster ? 1.35 : 1.1,
       rimPos: [-12, 10, -12],
       shadowBounds: 14,
       shadowMapSize: isSoftwareGl ? 1024 : 2048,
     });
 
-    const slateTex = createStoneMasonryTextures(maxAnisotropy, 3, 3, [28, 34, 48]);
+    const slateTex = createStoneMasonryTextures(
+      maxAnisotropy,
+      3,
+      3,
+      isMaster ? [16, 40, 56] : [28, 34, 48]
+    );
     const brassTex = createMetalPBRTextures('#d4a34a', maxAnisotropy, 2, 2);
     const slateMat = new THREE.MeshStandardMaterial({
       map: slateTex.map,
@@ -692,7 +718,7 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
       ro.disconnect();
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   useEffect(() => {
     requestRenderRef.current?.();
@@ -720,6 +746,15 @@ export function AetherRelay3D({ phase, runId, onSessionEnd }: AetherRelay3DProps
                 </span>
               </div>
             </div>
+            <StagePackBar
+              defaultLabel="Slate Bench"
+              masterLabel="Aurora Lab"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-teal-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {/* Stage Selector Top-Right */}

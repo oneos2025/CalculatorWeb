@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createParticlePool,
@@ -16,6 +20,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface VortexCore3DProps {
   phase: ShellPhase;
@@ -124,38 +129,59 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
   const [hud, setHud] = useState({ score: 0, speed: 34, shields: 2, sector: 1 });
   const steerDirRef = useRef(0);
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x050814,
-      fogColor: 0x060b18,
-      fogExp2: 0.014,
-      exposure: 1.16,
-      envTheme: 'studio',
-      bloom: { strength: 0.42, radius: 0.45, threshold: 0.82 },
+      backgroundColor: isMaster ? 0x0b0518 : 0x050814,
+      fogColor: isMaster ? 0x160a2e : 0x060b18,
+      fogExp2: isMaster ? 0.013 : 0.014,
+      exposure: isMaster ? 1.22 : 1.16,
+      envTheme: isMaster ? 'neon' : 'studio',
+      bloom: {
+        strength: isMaster ? 0.56 : 0.42,
+        radius: 0.48,
+        threshold: isMaster ? 0.76 : 0.82,
+      },
     });
     const { scene, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#040711', '#091226', '#101e3a', {
-      starDensity: 0.6,
-      nebulaColor: 0x0f172a,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#070314' : '#040711',
+      isMaster ? '#1f0b3d' : '#091226',
+      isMaster ? '#4c1d95' : '#101e3a',
+      {
+        starDensity: isMaster ? 0.85 : 0.6,
+        nebulaColor: isMaster ? 0x581c87 : 0x0f172a,
+      }
+    );
     scene.add(skyDome);
 
     addThreePointLighting(scene, {
-      keyColor: 0xe0f2fe,
-      keyIntensity: 1.9,
+      keyColor: isMaster ? 0xf5d0fe : 0xe0f2fe,
+      keyIntensity: isMaster ? 2.15 : 1.9,
       keyPos: [6, 12, 18],
-      hemiSky: 0x7dd3fc,
-      hemiGround: 0x0f172a,
-      hemiIntensity: 0.62,
-      rimColor: 0xf59e0b,
-      rimIntensity: 0.72,
+      hemiSky: isMaster ? 0xc084fc : 0x7dd3fc,
+      hemiGround: isMaster ? 0x1e1038 : 0x0f172a,
+      hemiIntensity: isMaster ? 0.68 : 0.62,
+      rimColor: isMaster ? 0x22d3ee : 0xf59e0b,
+      rimIntensity: isMaster ? 1.05 : 0.72,
       castShadow: false,
     });
 
@@ -170,27 +196,28 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
     cylGeo.rotateX(Math.PI / 2);
     const cylMat = new THREE.MeshStandardMaterial({
       map: wallTex,
-      roughness: 0.76,
-      metalness: 0.3,
+      color: isMaster ? 0x8b5cf6 : 0xffffff,
+      roughness: isMaster ? 0.62 : 0.76,
+      metalness: isMaster ? 0.42 : 0.3,
       side: THREE.BackSide,
     });
     const archGeo = new THREE.TorusGeometry(tunnelRadius - 0.14, 0.22, 8, 24);
     const archMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.36,
-      metalness: 0.82,
+      color: isMaster ? 0x2e1065 : 0x1e293b,
+      roughness: 0.34,
+      metalness: 0.84,
     });
     const archGlowCyanGeo = new THREE.TorusGeometry(tunnelRadius - 0.3, 0.045, 8, 32);
     const archGlowCyanMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 1.15,
+      color: isMaster ? 0x22d3ee : 0x38bdf8,
+      emissive: isMaster ? 0x06b6d4 : 0x0ea5e9,
+      emissiveIntensity: isMaster ? 1.45 : 1.15,
       roughness: 0.2,
     });
     const archGlowAmberMat = new THREE.MeshStandardMaterial({
-      color: 0xfbbf24,
-      emissive: 0xd97706,
-      emissiveIntensity: 1.15,
+      color: isMaster ? 0xf472b6 : 0xfbbf24,
+      emissive: isMaster ? 0xdb2777 : 0xd97706,
+      emissiveIntensity: isMaster ? 1.5 : 1.15,
       roughness: 0.2,
     });
     const railGeo = new THREE.CylinderGeometry(0.055, 0.055, segLen, 6);
@@ -505,12 +532,13 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
       if (ended) return;
       ended = true;
       const sector = 1 + Math.floor(travelDist / 260);
+      const finalScore = isMaster ? Math.round(score * 1.25) : Math.round(score);
       onSessionEndRef.current({
-        score: Math.round(score),
+        score: finalScore,
         won: sector >= 4,
-        summaryLabel: `Cleared Sector ${sector} at ${Math.round(speed)} m/s`,
+        summaryLabel: `${isMaster ? 'Hyper Prism · ' : ''}Cleared Sector ${sector} at ${Math.round(speed)} m/s`,
         metrics: [
-          { label: 'Score', value: Math.round(score).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Sector', value: `${sector}` },
           { label: 'Top Speed', value: `${Math.round(speed)} m/s` },
         ],
@@ -672,7 +700,7 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -680,25 +708,36 @@ export function VortexCore3D({ phase, runId, touchControls, onSessionEnd }: Vort
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Shields</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                  {hud.shields}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Sector</div>
+                <div className="font-mono text-base font-bold text-cyan-400 tabular-nums">
+                  {hud.sector} · {hud.speed} m/s
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Shields</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
-                {hud.shields}
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Sector</div>
-              <div className="font-mono text-base font-bold text-cyan-400 tabular-nums">
-                {hud.sector} · {hud.speed} m/s
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Reactor Bore"
+              masterLabel="Hyper Prism"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-fuchsia-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

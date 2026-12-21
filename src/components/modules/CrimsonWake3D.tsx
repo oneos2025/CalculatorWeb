@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+import { StagePackBar } from '../StagePackBar';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -183,40 +188,57 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
   const [hud, setHud] = useState({ lap: 1, gate: 1, totalGates: 10, knots: 0, elapsed: 0, boost: 100 });
   const vInRef = useRef({ turn: 0, throttle: 0, boost: false });
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0b2640,
-      fogColor: 0x5c9ac4,
-      fogExp2: 0.0046,
-      exposure: 1.14,
-      envTheme: 'coastal',
-      bloom: { strength: 0.36, radius: 0.42, threshold: 0.88 },
+      backgroundColor: isMaster ? 0x050e1c : 0x0b2640,
+      fogColor: isMaster ? 0x132645 : 0x5c9ac4,
+      fogExp2: isMaster ? 0.0052 : 0.0046,
+      exposure: isMaster ? 1.2 : 1.14,
+      envTheme: isMaster ? 'space' : 'coastal',
+      bloom: { strength: isMaster ? 0.44 : 0.36, radius: 0.44, threshold: isMaster ? 0.8 : 0.88 },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#0d2d52', '#4c8fc4', '#f8d2a0', {
-      sunDir: [0.42, 0.32, -0.85],
-      sunColor: 0xfff0c4,
-      cloudDensity: 0.65,
-      starDensity: 0,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#030816' : '#0d2d52',
+      isMaster ? '#172554' : '#4c8fc4',
+      isMaster ? '#0f766e' : '#f8d2a0',
+      {
+        sunDir: isMaster ? [0.42, 0.14, -0.89] : [0.42, 0.32, -0.85],
+        sunColor: isMaster ? 0x5eead4 : 0xfff0c4,
+        cloudDensity: isMaster ? 0.42 : 0.65,
+        starDensity: isMaster ? 0.65 : 0,
+      }
+    );
     scene.add(skyDome);
 
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xffe8c2,
-      keyIntensity: 2.5,
+      keyColor: isMaster ? 0x99f6e4 : 0xffe8c2,
+      keyIntensity: isMaster ? 1.8 : 2.5,
       keyPos: [34, 48, 22],
-      hemiSky: 0x93c5fd,
-      hemiGround: 0x0c4a6e,
-      hemiIntensity: 0.74,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.88,
+      hemiSky: isMaster ? 0x38bdf8 : 0x93c5fd,
+      hemiGround: isMaster ? 0x062030 : 0x0c4a6e,
+      hemiIntensity: isMaster ? 0.68 : 0.74,
+      rimColor: isMaster ? 0xf59e0b : 0x38bdf8,
+      rimIntensity: isMaster ? 1.1 : 0.88,
       shadowBounds: 48,
       castShadow: !isSoftwareGl,
     });
@@ -225,8 +247,8 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
     const oceanGeo = new THREE.PlaneGeometry(460, 460, 72, 72);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = createAnimatedWaterMaterial({
-      color: 0x075985,
-      emissive: 0x03283d,
+      color: isMaster ? 0x042f2e : 0x075985,
+      emissive: isMaster ? 0x083344 : 0x03283d,
       waveAmp: 0.36,
       waveFreq: 0.12,
       foamColor: 0xe6f7ff,
@@ -506,12 +528,13 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
     const finishRun = () => {
       if (ended) return;
       ended = true;
-      const score = Math.max(400, Math.round(3500 - raceTime * 35));
+      const baseScore = Math.max(400, Math.round(3500 - raceTime * 35));
+      const score = isMaster ? Math.round(baseScore * 1.25) : baseScore;
       onSessionEndRef.current({
         score,
         won: true,
         timeMs: Math.round(raceTime * 1000),
-        summaryLabel: `Completed 2-lap volcanic harbor circuit in ${formatRaceTime(raceTime)}`,
+        summaryLabel: `${isMaster ? 'Harbor Twilight · ' : ''}Completed 2-lap volcanic harbor circuit in ${formatRaceTime(raceTime)}`,
         metrics: [
           { label: 'Time', value: formatRaceTime(raceTime) },
           { label: 'Laps', value: '2 / 2' },
@@ -672,7 +695,7 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
       window.removeEventListener('keyup', onKeyUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -680,25 +703,36 @@ export function CrimsonWake3D({ phase, runId, touchControls, onSessionEnd }: Cri
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Lap · Gate</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                L{hud.lap}/2 · G{hud.gate}/{hud.totalGates}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Lap · Gate</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  L{hud.lap}/2 · G{hud.gate}/{hud.totalGates}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Time</div>
+                <div className="font-mono text-base font-bold text-sky-300 tabular-nums">
+                  {formatRaceTime(hud.elapsed)}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed · Hydro</div>
+                <div className="font-mono text-sm font-semibold text-white tabular-nums">
+                  {hud.knots} kn · {hud.boost}%
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Time</div>
-              <div className="font-mono text-base font-bold text-sky-300 tabular-nums">
-                {formatRaceTime(hud.elapsed)}
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed · Hydro</div>
-              <div className="font-mono text-sm font-semibold text-white tabular-nums">
-                {hud.knots} kn · {hud.boost}%
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Day Harbor"
+              masterLabel="Twilight Bay"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={400}
+              masterAccentClass="bg-teal-400 text-[#031715]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

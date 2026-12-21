@@ -6,7 +6,9 @@ import {
   Check,
   CloudCheck,
   Coins,
+  Flame,
   Gamepad2,
+  Gift,
   Link2,
   Lock,
   LogIn,
@@ -42,12 +44,23 @@ import { sanitizeOperatorName } from '../utils/cloudSync';
 import { subscribeGamepadActions, useGamepadStatus } from '../utils/gamepad';
 import { ModuleId, ModuleRecords, TIMED_MODULES } from '../utils/metrics';
 import {
+  claimDailyCheckInBonus,
+  DAILY_BUNDLE_BONUS_COINS,
+  getClaimableCollectionCount,
   getDailyTasksForDate,
+  getMasteryRankValue,
+  getModuleMasteryTier,
+  getNextCheckInReward,
+  getPlayStreakMultiplier,
+  getStudioBannerById,
+  getStudioMasterySummary,
+  getStudioTitleById,
   getTierForPoints,
   isModifierUnlocked,
   isThemeUnlocked,
   MILESTONES,
   ProgressionState,
+  saveProgression,
   STUDIO_MODIFIERS,
   STUDIO_THEMES,
   StudioModifierId,
@@ -90,11 +103,12 @@ interface StudioHubViewProps {
   onBackToCalculator: () => void;
 }
 
-type CategoryFilter = 'All' | 'Favorites' | 'Rooms' | ModuleCategory;
+type CategoryFilter = 'All' | 'Favorites' | 'Unplayed' | 'Rooms' | ModuleCategory;
 
 const CATEGORIES: CategoryFilter[] = [
   'All',
   'Favorites',
+  'Unplayed',
   'Rooms',
   'Action',
   'Kinetic',
@@ -160,7 +174,7 @@ export function StudioHubView({
 }: StudioHubViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('All');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'featured' | 'title' | 'best' | 'runs' | 'recent'>('featured');
+  const [sortBy, setSortBy] = useState<'featured' | 'title' | 'best' | 'runs' | 'recent' | 'mastery'>('featured');
   const [benchmarkModuleId, setBenchmarkModuleId] = useState<ModuleId>('pulse-dash');
   const [modalModuleId, setModalModuleId] = useState<ModuleId | null>(null);
   const [controllerModalOpen, setControllerModalOpen] = useState(false);
@@ -304,6 +318,8 @@ export function StudioHubView({
           ? true
           : selectedCategory === 'Favorites'
           ? favoriteSet.has(m.id)
+          : selectedCategory === 'Unplayed'
+          ? (records[m.id]?.runs ?? 0) === 0
           : selectedCategory === 'Rooms'
           ? SHARED_ROOM_MODULE_IDS.has(m.id)
           : m.category === selectedCategory;
@@ -321,6 +337,10 @@ export function StudioHubView({
     return [...list].sort((a, b) => {
       if (sortBy === 'title') {
         return a.title.localeCompare(b.title);
+      }
+      if (sortBy === 'mastery') {
+        const diff = getMasteryRankValue(records[b.id]) - getMasteryRankValue(records[a.id]);
+        return diff !== 0 ? diff : a.title.localeCompare(b.title);
       }
       if (sortBy === 'runs') {
         const diff = (records[b.id]?.runs ?? 0) - (records[a.id]?.runs ?? 0);
@@ -626,13 +646,13 @@ export function StudioHubView({
                   Featured · {featuredModule.category} · {featuredModule.seats}
                 </p>
                 <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 dark:text-white leading-[1.1] [text-wrap:balance] mb-4">
-                  Twenty-seven interactive modules, shared rooms, and local 2-seat labs.
+                  Thirty interactive modules, shared rooms, and local 2-seat labs.
                 </h1>
                 <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[54ch] mb-6">
-                  Collaborate in online Grand Board and Four-Line rooms, open Local 2-Seat sessions in Table, Links, and Lane modules, compare Benchmark Pairs across all 27 units, or connect a USB controller.
+                  Collaborate in online Grand Board and Four-Line rooms, open Local 2-Seat sessions in Table, Links, and Lane modules, compare Benchmark Pairs across all 30 units, or connect a USB controller.
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3 mb-5">
                   <button
                     type="button"
                     onClick={() => onLaunchModule(featuredModule.id, false)}
@@ -649,6 +669,88 @@ export function StudioHubView({
                     <span>Rooms Directory</span>
                   </a>
                 </div>
+
+                {/* Live Compact Vault Profile Card */}
+                {(() => {
+                  const banner = getStudioBannerById(progression.selectedBannerId);
+                  const titleMeta = getStudioTitleById(progression.selectedTitleId);
+                  const checkIn = getNextCheckInReward(progression);
+                  const mult = getPlayStreakMultiplier(progression.checkInStreak);
+                  return (
+                    <div
+                      data-testid="hub-hero-vault-card"
+                      className="rounded-xl border border-slate-300/30 dark:border-white/15 p-3.5 flex flex-wrap items-center justify-between gap-3 text-white shadow-sm max-w-[540px]"
+                      style={{ backgroundImage: banner.gradientCss }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setVaultOpen(true)}
+                        className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+                      >
+                        <StudioAvatar
+                          avatarId={progression.selectedAvatarId}
+                          frameId={progression.selectedFrameId}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="text-xs font-bold truncate group-hover:underline"
+                              style={{ color: titleMeta.toneHex }}
+                            >
+                              {titleMeta.label}
+                            </span>
+                            <span className="text-[10px] font-mono text-white/60 truncate">
+                              · {banner.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-200/85 font-mono mt-0.5 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Flame className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                              {progression.checkInStreak > 0 ? `Day ${progression.checkInStreak}` : 'Day 0'} ·{' '}
+                              {mult.toFixed(2).replace(/\.?0+$/, '')}×
+                            </span>
+                            <span className="text-white/30">·</span>
+                            <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
+                              <Coins className="w-3 h-3 text-amber-400" aria-hidden="true" />
+                              {progression.coins.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+
+                      {!checkIn.alreadyClaimed ? (
+                        <button
+                          type="button"
+                          data-testid="hub-checkin-claim-btn"
+                          onClick={() => {
+                            const res = claimDailyCheckInBonus(progression);
+                            if (!res.claimed) return;
+                            saveProgression(res.nextState);
+                            soundEngine.play('pickup');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-[#04140e] text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Claim +{checkIn.coinsReward}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setVaultOpen(true)}
+                          className="px-3 py-1.5 rounded-lg bg-black/35 hover:bg-black/50 border border-white/15 text-[11px] font-semibold text-white shrink-0 inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <span>Open Vault</span>
+                          {getClaimableCollectionCount(progression) > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-emerald-400 text-[#04140e] text-[10px] font-mono font-bold tabular-nums">
+                              +{getClaimableCollectionCount(progression)}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="lg:col-span-6 rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 bg-[#131822] min-h-[240px] sm:min-h-[300px] relative shadow-sm">
@@ -677,44 +779,69 @@ export function StudioHubView({
               </div>
             </div>
 
-            {/* 4-Column Summary Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mt-8">
-              <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
-                <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Modules Available</div>
-                <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {MODULES_CATALOG.length}
-                </div>
-              </div>
-              <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
-                <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Total Sessions</div>
-                <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {totalRuns.toLocaleString()}
-                </div>
-              </div>
-              <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
-                <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Total Clears</div>
-                <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
-                  {totalClears.toLocaleString()}
-                </div>
-              </div>
-              <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 flex items-center justify-between gap-2 shadow-2xs">
-                <div className="min-w-0">
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Cloud Sync</div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                    {user ? sanitizeOperatorName(user) : 'Local Browser'}
+            {/* 5-Column Summary Strip */}
+            {(() => {
+              const mastery = getStudioMasterySummary(records);
+              return (
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mt-8">
+                  <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Modules Available</div>
+                    <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                      {MODULES_CATALOG.length}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Total Sessions</div>
+                    <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                      {totalRuns.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Total Clears</div>
+                    <div className="font-mono text-2xl font-bold text-slate-900 dark:text-white tabular-nums">
+                      {totalClears.toLocaleString()}
+                    </div>
+                  </div>
+                  <div
+                    data-testid="hub-kpi-mastery"
+                    className="bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 shadow-2xs"
+                  >
+                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
+                      <span>Suite Mastery</span>
+                      <span className="font-mono font-bold text-amber-600 dark:text-amber-300 tabular-nums">
+                        {mastery.masteredPct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden mb-1.5">
+                      <div
+                        className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all"
+                        style={{ width: `${Math.min(100, Math.max(2, mastery.masteredPct))}%` }}
+                      />
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                      {mastery.apex}A · {mastery.gold}G · {mastery.silver}S · {mastery.bronze}B
+                    </div>
+                  </div>
+                  <div className="col-span-2 lg:col-span-1 bg-white border border-slate-200 dark:bg-[#131822] dark:border-white/10 rounded-xl px-4 py-3.5 flex items-center justify-between gap-2 shadow-2xs">
+                    <div className="min-w-0">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">Cloud Sync</div>
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                        {user ? sanitizeOperatorName(user) : 'Local Browser'}
+                      </div>
+                    </div>
+                    {!user && (
+                      <button
+                        type="button"
+                        onClick={() => void onSignIn()}
+                        className="px-2.5 py-1.5 studio-accent-btn text-xs font-bold rounded-md shrink-0 cursor-pointer"
+                      >
+                        Sync
+                      </button>
+                    )}
                   </div>
                 </div>
-                {!user && (
-                  <button
-                    type="button"
-                    onClick={() => void onSignIn()}
-                    className="px-2.5 py-1.5 studio-accent-btn text-xs font-bold rounded-md shrink-0 cursor-pointer"
-                  >
-                    Sync
-                  </button>
-                )}
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </section>
 
@@ -735,16 +862,25 @@ export function StudioHubView({
                 </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowMilestones((v) => !v)}
-                className="px-4 py-2 min-h-[40px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-100 text-xs font-semibold rounded-lg inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-              >
-                <Award className="w-4 h-4 studio-accent-text" aria-hidden="true" />
-                <span>
-                  Milestones ({progression.unlockedMilestoneIds.length}/{MILESTONES.length})
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <span className="px-3 py-2 min-h-[40px] bg-amber-500/10 border border-amber-400/30 text-amber-700 dark:text-amber-300 text-xs font-mono font-semibold rounded-lg inline-flex items-center gap-1.5 tabular-nums">
+                  <Coins className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
+                  <span>
+                    3/3 Bundle: +{DAILY_BUNDLE_BONUS_COINS}
+                    {progression.dailyBundleClaimedDateKey === progression.dailyDateKey ? ' ✓' : ''}
+                  </span>
                 </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMilestones((v) => !v)}
+                  className="px-4 py-2 min-h-[40px] bg-white hover:bg-slate-50 border border-slate-200 text-slate-800 dark:bg-[#151A23] dark:hover:bg-[#1E2532] dark:border-white/15 dark:text-slate-100 text-xs font-semibold rounded-lg inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Award className="w-4 h-4 studio-accent-text" aria-hidden="true" />
+                  <span>
+                    Milestones ({progression.unlockedMilestoneIds.length}/{MILESTONES.length})
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* 3-Card Daily Brief Strip */}
@@ -1393,6 +1529,7 @@ export function StudioHubView({
                   className="px-3 py-2 min-h-[40px] bg-white border border-slate-300 text-slate-800 dark:bg-[#131822] dark:border-white/15 rounded-lg text-xs font-medium dark:text-slate-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400 cursor-pointer"
                 >
                   <option value="featured">Featured</option>
+                  <option value="mastery">Mastery Tier</option>
                   <option value="title">Title A–Z</option>
                   <option value="best">Best Index</option>
                   <option value="runs">Most Runs</option>
@@ -1485,7 +1622,9 @@ export function StudioHubView({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredModules.map((mod, idx) => {
                 const bestLabel = getBestMetricText(mod.id, records);
-                const runs = records[mod.id].runs;
+                const stat = records[mod.id];
+                const runs = stat.runs;
+                const mastery = getModuleMasteryTier(stat);
                 const isNavFocused = navActive && idx === focusedIndex;
                 return (
                   <article
@@ -1511,6 +1650,17 @@ export function StudioHubView({
                         accentHex={mod.accentHex}
                         className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                       />
+                      {mastery.tier !== 'none' && (
+                        <div
+                          data-testid={`mastery-badge-${mod.id}`}
+                          title={mastery.nextHint}
+                          className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0A0D13]/85 border border-white/15 inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider"
+                          style={{ color: mastery.colorHex }}
+                        >
+                          <Award className="w-3 h-3" aria-hidden="true" />
+                          <span>{mastery.label}</span>
+                        </div>
+                      )}
                       <button
                         type="button"
                         aria-label={
@@ -1537,12 +1687,12 @@ export function StudioHubView({
                     </div>
 
                     <div className="p-5 flex-1 flex flex-col">
-                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1.5 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-1.5 tabular-nums">
                         <span>{mod.category}</span>
                         <span aria-hidden="true">·</span>
                         <span>{mod.seats}</span>
                         <span aria-hidden="true">·</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300">{bestLabel}</span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{bestLabel}</span>
                       </div>
 
                       <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-1.5">
@@ -1722,6 +1872,7 @@ export function StudioHubView({
       <StudioVaultModal
         open={vaultOpen}
         progression={progression}
+        records={records}
         onClose={() => setVaultOpen(false)}
         onUpdateProgression={() => {}}
       />

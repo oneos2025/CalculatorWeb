@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { publishActiveProgress, resetActiveProgress } from '../../utils/liveProgress';
-import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
+import {
+  getCabinetFinish,
+  isExtraEquipped,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -194,10 +199,17 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
       roughness: 0.46,
       metalness: 0.68,
     });
+    let auroraCrystalActive = isExtraEquipped(loadProgression(), 'hexa-aurora-crystal');
+    let refreshCrystalRef: (() => void) | null = null;
     const unsubFinish = subscribeProgression((prog) => {
       const f = getCabinetFinish(prog.selectedThemeId);
       brassMat.color.setHex(f.metalHex);
       darkMetalMat.color.setHex(f.trimTintHex);
+      const nextCrystal = isExtraEquipped(prog, 'hexa-aurora-crystal');
+      if (nextCrystal !== auroraCrystalActive) {
+        auroraCrystalActive = nextCrystal;
+        refreshCrystalRef?.();
+      }
     });
     const plinthTrim = new THREE.Mesh(
       createBeveledBox(GRID_W + 0.88, 0.18, GRID_D + 0.88, 0.06, 2),
@@ -352,10 +364,33 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
     const ghostGeo = createBeveledBox(0.9, 0.9, 0.9, 0.12, 1);
     const ghostMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, wireframe: true, transparent: true, opacity: 0.42 });
     const lockedMatCache = new Map<number, THREE.MeshPhysicalMaterial>();
+    const syncCrystalMat = (m: THREE.MeshPhysicalMaterial, col: number) => {
+      if (auroraCrystalActive) {
+        m.color.setHex(0x67e8f9).lerp(new THREE.Color(col), 0.42);
+        m.transparent = true;
+        m.opacity = 0.8;
+        m.roughness = 0.08;
+        m.metalness = 0.12;
+        m.clearcoat = 1.0;
+        m.emissive.setHex(0x0d9488);
+        m.emissiveIntensity = 0.28;
+      } else {
+        m.color.setHex(col);
+        m.transparent = false;
+        m.opacity = 1;
+        m.roughness = 0.2;
+        m.metalness = 0.25;
+        m.clearcoat = 0.78;
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+      }
+      m.needsUpdate = true;
+    };
     const getLockedMat = (col: number) => {
       let m = lockedMatCache.get(col);
       if (!m) {
         m = new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.2, metalness: 0.25, clearcoat: 0.78 });
+        syncCrystalMat(m, col);
         lockedMatCache.set(col, m);
       }
       return m;
@@ -413,12 +448,14 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
 
       ghostMat.color.setHex(pieceColor);
       const pMat = new THREE.MeshPhysicalMaterial({
-        color: pieceColor,
-        roughness: 0.18,
-        metalness: 0.24,
-        clearcoat: 0.85,
-        emissive: pieceColor,
-        emissiveIntensity: 0.18,
+        color: auroraCrystalActive ? 0x5eead4 : pieceColor,
+        roughness: auroraCrystalActive ? 0.08 : 0.18,
+        metalness: auroraCrystalActive ? 0.14 : 0.24,
+        clearcoat: auroraCrystalActive ? 1.0 : 0.85,
+        transparent: auroraCrystalActive,
+        opacity: auroraCrystalActive ? 0.82 : 1,
+        emissive: auroraCrystalActive ? 0x14b8a6 : pieceColor,
+        emissiveIntensity: auroraCrystalActive ? 0.3 : 0.18,
       });
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
 
@@ -435,6 +472,13 @@ export function HexaStack3D({ phase, runId, onSessionEnd }: HexaStack3DProps) {
         gm.position.set(gx, gy, gz);
         ghostGroup.add(gm);
       }
+    };
+
+    refreshCrystalRef = () => {
+      for (const [col, mat] of lockedMatCache.entries()) {
+        syncCrystalMat(mat, col);
+      }
+      rebuildMeshes();
     };
 
     const spawnPiece = () => {

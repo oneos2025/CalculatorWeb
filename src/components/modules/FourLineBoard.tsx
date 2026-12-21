@@ -12,6 +12,7 @@ import {
 import { Copy, Link2, LogIn, RefreshCw, Shield, Users } from 'lucide-react';
 import * as THREE from 'three';
 import { auth, db, handleFirestoreError, OperationType } from '../../firebase';
+import { loadProgression, subscribeProgression } from '../../utils/progression';
 import {
   BotDifficulty,
   calculateFourLineScore,
@@ -42,6 +43,7 @@ import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface FourLineBoardProps {
   phase: ShellPhase;
@@ -95,6 +97,15 @@ export function FourLineBoard({
   );
   const [hoverCol, setHoverCol] = useState<number | null>(3);
   const [botThinking, setBotThinking] = useState(false);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   // Online shared room state
   const [user, setUser] = useState<User | null>(auth.currentUser);
@@ -556,13 +567,19 @@ export function FourLineBoard({
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x0d1016,
-      fogColor: 0x141720,
+      backgroundColor: isMaster ? 0x060b18 : 0x0d1016,
+      fogColor: isMaster ? 0x0b152c : 0x141720,
       fogExp2: 0.015,
-      exposure: 1.16,
-      envTheme: 'warm-parlor',
-      bloom: { strength: 0.24, radius: 0.36, threshold: 0.9 },
+      exposure: isMaster ? 1.24 : 1.16,
+      envTheme: isMaster ? 'neon' : 'warm-parlor',
+      bloom: {
+        strength: isMaster ? 0.42 : 0.24,
+        radius: 0.42,
+        threshold: isMaster ? 0.8 : 0.9,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'fourline-canvas');
@@ -571,10 +588,14 @@ export function FourLineBoard({
     camera.position.set(0, 1.4, 15.6);
     camera.lookAt(0, -0.05, 0);
 
-    const hemi = new THREE.HemisphereLight(0xffedd5, 0x291c12, 0.95);
+    const hemi = new THREE.HemisphereLight(
+      isMaster ? 0xbae6fd : 0xffedd5,
+      isMaster ? 0x0f172a : 0x291c12,
+      isMaster ? 0.88 : 0.95
+    );
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    const keyLight = new THREE.DirectionalLight(isMaster ? 0xe0f2fe : 0xfff7ed, isMaster ? 2.35 : 2.2);
     keyLight.position.set(8, 12, 14);
     if (!studio.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -587,11 +608,17 @@ export function FourLineBoard({
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xf59e0b, 0.78);
+    const rimLight = new THREE.DirectionalLight(isMaster ? 0x38bdf8 : 0xf59e0b, isMaster ? 1.15 : 0.78);
     rimLight.position.set(-10, 4, -8);
     scene.add(rimLight);
 
-    const deskPbr = createWoodPBRTextures('#3a2518', '#22140c', maxAnisotropy, 5, 3);
+    const deskPbr = createWoodPBRTextures(
+      isMaster ? '#192233' : '#3a2518',
+      isMaster ? '#0e1420' : '#22140c',
+      maxAnisotropy,
+      5,
+      3
+    );
     const desk = new THREE.Mesh(
       new THREE.PlaneGeometry(38, 26),
       new THREE.MeshStandardMaterial({
@@ -900,7 +927,7 @@ export function FourLineBoard({
       renderer.domElement.removeEventListener('click', onPointerClick);
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   const myOnlineSide: 1 | 2 | null =
     playMode === 'online' && activeRoom && user
@@ -953,6 +980,17 @@ export function FourLineBoard({
     <div className="w-full h-full bg-[#0D1016] flex flex-col items-center justify-start pt-16 pb-5 px-3 sm:px-6 overflow-y-auto touch-manipulation">
       {/* Top Bar: Mode Switch + Turn Status + Difficulty */}
       <div className="w-full max-w-[560px] mb-2.5 bg-[#151A23] border border-white/15 rounded-xl px-3.5 py-2.5 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <StagePackBar
+            defaultLabel="Walnut Parlor"
+            masterLabel="Midnight Brass"
+            activePack={packId}
+            unlocked={masterUnlocked}
+            unlockPts={450}
+            masterAccentClass="bg-sky-400 text-[#0A0D13]"
+            onSelect={setPackId}
+          />
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="tablist" aria-label="Four-Line mode" className="flex items-center gap-1 p-1 bg-[#0E1219] border border-white/10 rounded-lg">
             {(

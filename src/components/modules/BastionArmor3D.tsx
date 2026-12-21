@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createCanvasTexture,
@@ -21,6 +25,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface BastionArmor3DProps {
   phase: ShellPhase;
@@ -279,38 +284,60 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
   const [hud, setHud] = useState({ score: 0, hp: 100, wave: 1, destroyed: 0, reloadPct: 100 });
   const vInRef = useRef({ move: 0, turn: 0, fire: false });
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x1a141c,
-      fogColor: 0x452623,
-      fogExp2: 0.0068,
-      exposure: 1.14,
-      envTheme: 'sunset',
-      bloom: { strength: 0.38, radius: 0.42, threshold: 0.85 },
+      backgroundColor: isMaster ? 0x070c1a : 0x1a141c,
+      fogColor: isMaster ? 0x13203d : 0x452623,
+      fogExp2: isMaster ? 0.0074 : 0.0068,
+      exposure: isMaster ? 1.18 : 1.14,
+      envTheme: isMaster ? 'studio' : 'sunset',
+      bloom: {
+        strength: isMaster ? 0.48 : 0.38,
+        radius: 0.44,
+        threshold: isMaster ? 0.8 : 0.85,
+      },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#141122', '#642c33', '#cc6b35', {
-      sunDir: [-0.5, 0.24, -0.82],
-      sunColor: 0xffd194,
-      cloudDensity: 0.62,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#050814' : '#141122',
+      isMaster ? '#102145' : '#642c33',
+      isMaster ? '#2a4d7c' : '#cc6b35',
+      {
+        sunDir: isMaster ? [0.42, 0.36, -0.82] : [-0.5, 0.24, -0.82],
+        sunColor: isMaster ? 0xbfdbfe : 0xffd194,
+        cloudDensity: isMaster ? 0.35 : 0.62,
+        starDensity: isMaster ? 0.72 : 0,
+      }
+    );
     scene.add(skyDome);
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xffcf99,
-      keyIntensity: 2.55,
+      keyColor: isMaster ? 0xbae6fd : 0xffcf99,
+      keyIntensity: isMaster ? 2.25 : 2.55,
       keyPos: [28, 42, 22],
-      hemiSky: 0xfba979,
-      hemiGround: 0x1f2937,
-      hemiIntensity: 0.68,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.88,
+      hemiSky: isMaster ? 0x60a5fa : 0xfba979,
+      hemiGround: isMaster ? 0x0f172a : 0x1f2937,
+      hemiIntensity: isMaster ? 0.62 : 0.68,
+      rimColor: isMaster ? 0xf59e0b : 0x38bdf8,
+      rimIntensity: isMaster ? 1.12 : 0.88,
       shadowBounds: 46,
       castShadow: !isSoftwareGl,
     });
@@ -784,12 +811,13 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
     const finishRun = () => {
       if (ended) return;
       ended = true;
+      const finalScore = isMaster ? Math.round(score * 1.25) : Math.round(score);
       onSessionEndRef.current({
-        score: Math.round(score),
+        score: finalScore,
         won: wave >= 4 || destroyed >= 10,
-        summaryLabel: `Reached Wave ${wave} · Destroyed ${destroyed} armored units`,
+        summaryLabel: `${isMaster ? 'Night Citadel · ' : ''}Reached Wave ${wave} · Destroyed ${destroyed} armored units`,
         metrics: [
-          { label: 'Score', value: Math.round(score).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Wave', value: `${wave}` },
           { label: 'Destroyed', value: `${destroyed}` },
         ],
@@ -1047,7 +1075,7 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -1055,29 +1083,40 @@ export function BastionArmor3D({ phase, runId, touchControls, onSessionEnd }: Ba
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Armor</div>
+                <div
+                  className={`font-mono text-base font-bold tabular-nums ${
+                    hud.hp > 50 ? 'text-emerald-400' : hud.hp > 25 ? 'text-amber-400' : 'text-red-400'
+                  }`}
+                >
+                  {hud.hp}%
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave · Kills</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  W{hud.wave} · {hud.destroyed}
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Armor</div>
-              <div
-                className={`font-mono text-base font-bold tabular-nums ${
-                  hud.hp > 50 ? 'text-emerald-400' : hud.hp > 25 ? 'text-amber-400' : 'text-red-400'
-                }`}
-              >
-                {hud.hp}%
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave · Kills</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                W{hud.wave} · {hud.destroyed}
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Dusk Yard"
+              masterLabel="Night Citadel"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-sky-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

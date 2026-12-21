@@ -13,6 +13,7 @@ import {
 import { createBeveledBox, updateShaderTime } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 function createMarquetryBoardTexture(
   anisotropy: number,
@@ -195,37 +196,58 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
   const [hud, setHud] = useState({ stage: 1, totalStages: STAGES.length, lives: 4, score: 0, gems: 0 });
   const vTiltRef = useRef({ x: 0, z: 0 });
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0b0d14,
-      fogColor: 0x12151e,
-      fogExp2: 0.012,
-      exposure: 1.18,
-      envTheme: 'warm-parlor',
-      bloom: { strength: 0.3, radius: 0.38, threshold: 0.88 },
+      backgroundColor: isMaster ? 0x05070e : 0x0b0d14,
+      fogColor: isMaster ? 0x090c18 : 0x12151e,
+      fogExp2: isMaster ? 0.011 : 0.012,
+      exposure: isMaster ? 1.24 : 1.18,
+      envTheme: isMaster ? 'studio' : 'warm-parlor',
+      bloom: {
+        strength: isMaster ? 0.48 : 0.3,
+        radius: 0.44,
+        threshold: isMaster ? 0.8 : 0.88,
+      },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#080a10', '#141925', '#221c18', {
-      starDensity: 0,
-      cloudDensity: 0,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#04060c' : '#080a10',
+      isMaster ? '#0f1629' : '#141925',
+      isMaster ? '#3a2a12' : '#221c18',
+      {
+        starDensity: isMaster ? 0.65 : 0,
+        cloudDensity: 0,
+      }
+    );
     scene.add(skyDome);
     addThreePointLighting(scene, {
-      keyColor: 0xfff0d2,
-      keyIntensity: 2.55,
+      keyColor: isMaster ? 0xffdfb0 : 0xfff0d2,
+      keyIntensity: isMaster ? 2.7 : 2.55,
       keyPos: [10, 22, 12],
-      hemiSky: 0xffe4b8,
-      hemiGround: 0x451a03,
-      hemiIntensity: 0.78,
-      rimColor: 0xf59e0b,
-      rimIntensity: 0.82,
+      hemiSky: isMaster ? 0x93c5fd : 0xffe4b8,
+      hemiGround: isMaster ? 0x291806 : 0x451a03,
+      hemiIntensity: isMaster ? 0.72 : 0.78,
+      rimColor: isMaster ? 0xfbbf24 : 0xf59e0b,
+      rimIntensity: isMaster ? 1.25 : 0.82,
       shadowBounds: 16,
       castShadow: !isSoftwareGl,
     });
@@ -535,12 +557,13 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
     const finishRun = (won: boolean, reason: string) => {
       if (ended) return;
       ended = true;
+      const finalScore = isMaster ? Math.round(score * 1.25) : score;
       onSessionEndRef.current({
-        score,
+        score: finalScore,
         won,
-        summaryLabel: reason,
+        summaryLabel: `${isMaster ? 'Obsidian Brass · ' : ''}${reason}`,
         metrics: [
-          { label: 'Score', value: score.toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Stage', value: `${Math.min(stageIdx + 1, STAGES.length)}/${STAGES.length}` },
           { label: 'Gems', value: `${gemsPicked}` },
         ],
@@ -753,7 +776,7 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -761,23 +784,34 @@ export function ChronoMarble3D({ phase, runId, touchControls, onSessionEnd }: Ch
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Stage</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                {hud.stage}/{hud.totalStages}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Stage</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  {hud.stage}/{hud.totalStages}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Spheres</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.lives}</div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Spheres</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.lives}</div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Walnut Parlor"
+              masterLabel="Obsidian Brass"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-amber-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

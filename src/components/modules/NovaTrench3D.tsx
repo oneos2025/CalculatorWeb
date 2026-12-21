@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+import { StagePackBar } from '../StagePackBar';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -222,40 +227,57 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 500;
+
   const [hud, setHud] = useState({ score: 0, shield: 100, sector: 1, turretsDown: 0 });
   const vInRef = useRef({ x: 0, y: 0, fire: false, roll: false });
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 500;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x040710,
-      fogColor: 0x081022,
-      fogExp2: 0.0095,
-      exposure: 1.18,
+      backgroundColor: isMaster ? 0x16070a : 0x040710,
+      fogColor: isMaster ? 0x3b1214 : 0x081022,
+      fogExp2: isMaster ? 0.0098 : 0.0095,
+      exposure: isMaster ? 1.22 : 1.18,
       envTheme: 'space',
-      bloom: { strength: 0.46, radius: 0.48, threshold: 0.8 },
+      bloom: { strength: isMaster ? 0.56 : 0.46, radius: 0.5, threshold: isMaster ? 0.72 : 0.8 },
     });
     const { scene, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#02040a', '#0a142d', '#16254a', {
-      starDensity: 1.0,
-      cloudDensity: 0,
-      nebulaColor: 0x1d4ed8,
-      sunDir: [0, 0.18, -0.95],
-      sunColor: 0x7dd3fc,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#120408' : '#02040a',
+      isMaster ? '#450a0a' : '#0a142d',
+      isMaster ? '#9a3412' : '#16254a',
+      {
+        starDensity: 1.0,
+        cloudDensity: 0,
+        nebulaColor: isMaster ? 0xea580c : 0x1d4ed8,
+        sunDir: [0, 0.18, -0.95],
+        sunColor: isMaster ? 0xfbbf24 : 0x7dd3fc,
+      }
+    );
     scene.add(skyDome);
     addThreePointLighting(scene, {
-      keyColor: 0xdbeafe,
-      keyIntensity: 2.35,
+      keyColor: isMaster ? 0xfed7aa : 0xdbeafe,
+      keyIntensity: isMaster ? 2.5 : 2.35,
       keyPos: [10, 26, 18],
-      hemiSky: 0x38bdf8,
-      hemiGround: 0x1e1b4b,
-      hemiIntensity: 0.78,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.68,
+      hemiSky: isMaster ? 0xfb923c : 0x38bdf8,
+      hemiGround: isMaster ? 0x450a0a : 0x1e1b4b,
+      hemiIntensity: 0.82,
+      rimColor: isMaster ? 0xf43f5e : 0x38bdf8,
+      rimIntensity: isMaster ? 0.92 : 0.68,
       castShadow: false,
     });
 
@@ -562,12 +584,13 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       if (ended) return;
       ended = true;
       const sector = 1 + Math.floor(travel / 320);
+      const finalScore = Math.round(score * (isMaster ? 1.25 : 1));
       onSessionEndRef.current({
-        score: Math.round(score),
+        score: finalScore,
         won: sector >= 4 || turretsDown >= 12,
-        summaryLabel: `Trench Sector ${sector} · ${turretsDown} turrets destroyed`,
+        summaryLabel: `${isMaster ? 'Solar Flare · ' : ''}Trench Sector ${sector} · ${turretsDown} turrets destroyed`,
         metrics: [
-          { label: 'Score', value: Math.round(score).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Sector', value: `${sector}` },
           { label: 'Turrets', value: `${turretsDown}` },
         ],
@@ -766,7 +789,7 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
       window.removeEventListener('keyup', onKeyUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -774,29 +797,40 @@ export function NovaTrench3D({ phase, runId, touchControls, onSessionEnd }: Nova
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Shields</div>
+                <div
+                  className={`font-mono text-base font-bold tabular-nums ${
+                    hud.shield > 45 ? 'text-emerald-400' : hud.shield > 20 ? 'text-amber-400' : 'text-red-400'
+                  }`}
+                >
+                  {hud.shield}%
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Sector · Turrets</div>
+                <div className="font-mono text-base font-bold text-sky-400 tabular-nums">
+                  S{hud.sector} · {hud.turretsDown}
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Shields</div>
-              <div
-                className={`font-mono text-base font-bold tabular-nums ${
-                  hud.shield > 45 ? 'text-emerald-400' : hud.shield > 20 ? 'text-amber-400' : 'text-red-400'
-                }`}
-              >
-                {hud.shield}%
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Sector · Turrets</div>
-              <div className="font-mono text-base font-bold text-sky-400 tabular-nums">
-                S{hud.sector} · {hud.turretsDown}
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Deep Orbit"
+              masterLabel="Solar Flare"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={500}
+              masterAccentClass="bg-orange-400 text-[#1c0902]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

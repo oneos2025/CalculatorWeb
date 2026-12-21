@@ -17,6 +17,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Sparkles,
   Swords,
   Trophy,
   Volume2,
@@ -42,6 +43,7 @@ import {
   subscribeProgression,
 } from '../utils/progression';
 import { StudioAvatar } from './StudioAvatar';
+import { StudioVaultModal } from './StudioVaultModal';
 import { buildRoomInviteUrl, SharedRoomDoc } from '../utils/roomLogic';
 import {
   createSharedRoom,
@@ -133,6 +135,7 @@ export function ModuleShell({
   const [titleImgError, setTitleImgError] = useState(false);
   const [benchmarksOpen, setBenchmarksOpen] = useState(false);
   const [controllerModalOpen, setControllerModalOpen] = useState(false);
+  const [vaultOpen, setVaultOpen] = useState(false);
   const [pairPanelOpen, setPairPanelOpen] = useState(Boolean(activePairRoomId));
   const [activePairRoom, setActivePairRoom] = useState<SharedRoomDoc | null>(null);
   const [pairCodeInput, setPairCodeInput] = useState('');
@@ -187,6 +190,8 @@ export function ModuleShell({
   benchmarksOpenRef.current = benchmarksOpen;
   const controllerModalOpenRef = useRef(controllerModalOpen);
   controllerModalOpenRef.current = controllerModalOpen;
+  const vaultOpenRef = useRef(vaultOpen);
+  vaultOpenRef.current = vaultOpen;
   const authModalOpenRef = useRef(authModalOpen);
   authModalOpenRef.current = authModalOpen;
   const activePairRoomRef = useRef<SharedRoomDoc | null>(activePairRoom);
@@ -411,6 +416,13 @@ export function ModuleShell({
         if (e.key === 'Escape') {
           e.preventDefault();
           setControllerModalOpen(false);
+        }
+        return;
+      }
+      if (vaultOpenRef.current) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setVaultOpen(false);
         }
         return;
       }
@@ -1052,6 +1064,15 @@ export function ModuleShell({
               </button>
               <button
                 type="button"
+                data-testid="pause-vault-btn"
+                onClick={() => setVaultOpen(true)}
+                className="w-full py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] border border-amber-400/35 text-amber-200 text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                <span>Studio Vault · {progState.coins.toLocaleString()} coins</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setBenchmarksOpen(true)}
                 className="w-full py-3 px-4 min-h-[44px] bg-[#1E2532] hover:bg-[#273041] text-amber-300 text-sm font-semibold rounded-lg transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -1136,16 +1157,27 @@ export function ModuleShell({
                 <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-white/10">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
                     <Coins className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                    <span>Vault Coins</span>
+                    <span>
+                      Vault Coins
+                      {outcome.progressionUpdate.streakMultiplier > 1
+                        ? ` (${outcome.progressionUpdate.streakMultiplier.toFixed(2).replace(/\.?0+$/, '')}× streak)`
+                        : ''}
+                    </span>
                   </span>
                   <span className="font-mono font-bold text-amber-300 tabular-nums">
                     +{outcome.progressionUpdate.coinsGained} coins · Balance {outcome.progressionUpdate.nextState.coins.toLocaleString()}
                   </span>
                 </div>
-                {(outcome.progressionUpdate.newlyCompletedTasks.length > 0 ||
+                {(outcome.progressionUpdate.dailyBundleBonusCoins > 0 ||
+                  outcome.progressionUpdate.newlyCompletedTasks.length > 0 ||
                   outcome.progressionUpdate.newlyUnlockedMilestones.length > 0 ||
                   outcome.progressionUpdate.newlyUnlockedThemes.length > 0) && (
                   <div className="mt-1.5 pt-1.5 border-t border-white/10 space-y-1 text-[11px] text-emerald-300">
+                    {outcome.progressionUpdate.dailyBundleBonusCoins > 0 && (
+                      <div className="font-semibold text-amber-300">
+                        Daily Brief 3/3 Bundle: +{outcome.progressionUpdate.dailyBundleBonusCoins} bonus coins!
+                      </div>
+                    )}
                     {outcome.progressionUpdate.newlyCompletedTasks.map((ch) => (
                       <div key={ch.id}>Daily Brief Clear: {ch.title} (+{ch.xpReward} pts)</div>
                     ))}
@@ -1287,6 +1319,13 @@ export function ModuleShell({
       <ControllerModal
         open={controllerModalOpen}
         onClose={() => setControllerModalOpen(false)}
+      />
+
+      <StudioVaultModal
+        open={vaultOpen}
+        progression={progState}
+        onClose={() => setVaultOpen(false)}
+        onUpdateProgression={(next) => setProgState(next)}
       />
     </div>
   );

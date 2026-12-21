@@ -9,10 +9,12 @@ import {
   undoTilesmithMove,
 } from '../../engines/tilesmith/engine';
 import { soundEngine } from '../../utils/audio';
+import { loadProgression, subscribeProgression } from '../../utils/progression';
 import { createSandstoneStrataTextures, createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createRoundedBoxShape, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface TilesmithBoardProps {
   phase: ShellPhase;
@@ -72,6 +74,15 @@ const CELL_STEP = 2.08;
 const GRID_OFFSET = -1.5 * CELL_STEP;
 
 export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: TilesmithBoardProps) {
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const [moduleState, setModuleState] = useState<TilesmithState>(() => createTilesmithState());
   const [winBannerDismissed, setWinBannerDismissed] = useState(false);
   const [scorePops, setScorePops] = useState<ScorePop[]>([]);
@@ -183,11 +194,17 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0xfaf8ef,
-      exposure: 0.9,
-      envTheme: 'studio',
-      bloom: { strength: 0.14, radius: 0.3, threshold: 0.94 },
+      backgroundColor: isMaster ? 0x0f121a : 0xfaf8ef,
+      exposure: isMaster ? 1.12 : 0.9,
+      envTheme: isMaster ? 'warm-parlor' : 'studio',
+      bloom: {
+        strength: isMaster ? 0.34 : 0.14,
+        radius: 0.38,
+        threshold: isMaster ? 0.84 : 0.94,
+      },
     });
     const { scene, renderer, maxAnisotropy } = studio;
     renderer.domElement.setAttribute('data-testid', 'tilesmith-canvas');
@@ -196,10 +213,14 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
     camera.position.set(0, 15.2, 6.1);
     camera.lookAt(0, -0.15, 0.15);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xc7bfb2, 0.62);
+    const hemi = new THREE.HemisphereLight(
+      isMaster ? 0xfde68a : 0xffffff,
+      isMaster ? 0x1e293b : 0xc7bfb2,
+      isMaster ? 0.72 : 0.62
+    );
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+    const keyLight = new THREE.DirectionalLight(isMaster ? 0xffe4b5 : 0xfffbeb, isMaster ? 1.35 : 0.95);
     keyLight.position.set(6, 16, 8);
     if (!studio.isSoftwareGl) {
       keyLight.castShadow = true;
@@ -213,12 +234,23 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
     scene.add(keyLight);
 
     const sandstonePbr = createSandstoneStrataTextures(maxAnisotropy, 2, 2);
-    const walnutPbr = createWoodPBRTextures('#806f60', '#5e5043', maxAnisotropy, 2, 2);
+    const walnutPbr = createWoodPBRTextures(
+      isMaster ? '#2e2420' : '#806f60',
+      isMaster ? '#191311' : '#5e5043',
+      maxAnisotropy,
+      2,
+      2
+    );
 
-    // Warm Ivory Studio Tabletop Plane
+    // Warm Ivory / Obsidian Atelier Tabletop Plane
     const deskSurface = new THREE.Mesh(
       new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshStandardMaterial({ color: 0xf6f2e6, roughness: 0.88, metalness: 0.02, envMapIntensity: 0.16 })
+      new THREE.MeshStandardMaterial({
+        color: isMaster ? 0x151923 : 0xf6f2e6,
+        roughness: 0.88,
+        metalness: isMaster ? 0.12 : 0.02,
+        envMapIntensity: isMaster ? 0.28 : 0.16,
+      })
     );
     deskSurface.rotation.x = -Math.PI * 0.5;
     deskSurface.position.y = -0.58;
@@ -485,17 +517,19 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
       bodyMatCache.forEach((m) => m.dispose());
       studio.dispose();
     };
-  }, []);
+  }, [packId]);
 
   const finishEarlyWithWin = () => {
     if (reportedRef.current) return;
     reportedRef.current = true;
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+    const finalScore = isMaster ? Math.round(moduleState.score * 1.25) : moduleState.score;
     onSessionEndRef.current({
-      score: moduleState.score,
+      score: finalScore,
       won: true,
-      summaryLabel: `Reached 2048 in ${moduleState.moves} Moves`,
+      summaryLabel: `${isMaster ? 'Obsidian Studio · ' : ''}Reached 2048 in ${moduleState.moves} Moves`,
       metrics: [
-        { label: 'Score', value: moduleState.score.toLocaleString() },
+        { label: 'Score', value: finalScore.toLocaleString() },
         { label: 'Peak Tile', value: String(moduleState.highestTile) },
         { label: 'Moves', value: String(moduleState.moves) },
       ],
@@ -503,7 +537,11 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
   };
 
   return (
-    <div className="w-full h-full bg-[#FAF8EF] text-[#776E65] flex flex-col items-center justify-center pt-16 pb-4 px-3 sm:p-6 overflow-y-auto touch-manipulation">
+    <div
+      className={`w-full h-full flex flex-col items-center justify-center pt-16 pb-4 px-3 sm:p-6 overflow-y-auto touch-manipulation transition-colors ${
+        packId === 'master' ? 'bg-[#0F121A] text-slate-200' : 'bg-[#FAF8EF] text-[#776E65]'
+      }`}
+    >
       {/* Classic 2048 Header */}
       <div className="w-full max-w-[460px] mb-3 sm:mb-4">
         <div className="flex items-start justify-between gap-3 mb-2.5">
@@ -566,6 +604,17 @@ export function TilesmithBoard({ phase, runId, bestScore, onSessionEnd }: Tilesm
               New Session
             </button>
           </div>
+        </div>
+        <div className="mt-2.5 flex justify-end">
+          <StagePackBar
+            defaultLabel="Warm Ivory"
+            masterLabel="Obsidian Studio"
+            activePack={packId}
+            unlocked={masterUnlocked}
+            unlockPts={400}
+            masterAccentClass="bg-amber-400 text-[#0A0D13]"
+            onSelect={setPackId}
+          />
         </div>
       </div>
 

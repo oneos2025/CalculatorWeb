@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+import { StagePackBar } from '../StagePackBar';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -337,6 +342,12 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 450;
+
   const [hud, setHud] = useState({
     score: 0,
     hull: 100,
@@ -351,42 +362,54 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
   const virtualInputRef = useRef({ steerX: 0, steerY: 0, fire: false, boost: false });
 
   useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
+
+  useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 450;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0b223d,
-      fogColor: 0x99cbe8,
-      fogExp2: 0.0038,
-      exposure: 1.14,
-      envTheme: 'coastal',
-      bloom: { strength: 0.34, radius: 0.42, threshold: 0.86 },
+      backgroundColor: isMaster ? 0x09081e : 0x0b223d,
+      fogColor: isMaster ? 0x2e1f4d : 0x99cbe8,
+      fogExp2: isMaster ? 0.0042 : 0.0038,
+      exposure: isMaster ? 1.2 : 1.14,
+      envTheme: isMaster ? 'space' : 'coastal',
+      bloom: { strength: isMaster ? 0.44 : 0.34, radius: 0.44, threshold: isMaster ? 0.82 : 0.86 },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#0c2d54', '#58a3db', '#f5cca0', {
-      sunDir: [-0.46, 0.35, -0.82],
-      sunColor: 0xfff3d4,
-      cloudDensity: 0.72,
-      starDensity: 0,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#06071c' : '#0c2d54',
+      isMaster ? '#4c1d95' : '#58a3db',
+      isMaster ? '#f472b6' : '#f5cca0',
+      {
+        sunDir: isMaster ? [-0.47, 0.16, -0.867] : [-0.45, 0.32, -0.833],
+        sunColor: isMaster ? 0xf9a8d4 : 0xfff3d4,
+        cloudDensity: isMaster ? 0.48 : 0.72,
+        starDensity: isMaster ? 0.72 : 0,
+      }
+    );
     scene.add(skyDome);
     addAtmosphericSkyElements(scene, {
-      sunPos: [-95, 68, -175],
+      sunPos: isMaster ? [-95, 32, -175] : [-95, 68, -175],
+      sunColor: isMaster ? 'rgba(249, 168, 212, 0.92)' : 'rgba(255, 243, 212, 0.92)',
       cloudCount: 10,
       cloudRadius: 178,
       cloudY: 46,
     });
 
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xffe4b8,
-      keyIntensity: 2.55,
+      keyColor: isMaster ? 0xe9d5ff : 0xffe4b8,
+      keyIntensity: isMaster ? 1.95 : 2.55,
       keyPos: [40, 58, 25],
-      hemiSky: 0xb4deff,
-      hemiGround: 0x164e63,
-      hemiIntensity: 0.75,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.92,
+      hemiSky: isMaster ? 0x818cf8 : 0xb4deff,
+      hemiGround: isMaster ? 0x1e1b4b : 0x164e63,
+      hemiIntensity: isMaster ? 0.72 : 0.75,
+      rimColor: isMaster ? 0x22d3ee : 0x38bdf8,
+      rimIntensity: isMaster ? 1.15 : 0.92,
       shadowBounds: 56,
       castShadow: !isSoftwareGl,
     });
@@ -398,11 +421,11 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
     const oceanGeo = new THREE.PlaneGeometry(580, 580, 76, 76);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMat = createAnimatedWaterMaterial({
-      color: 0x0a5b8a,
-      emissive: 0x052842,
+      color: isMaster ? 0x1e1b4b : 0x0a5b8a,
+      emissive: isMaster ? 0x312e81 : 0x052842,
       waveAmp: 0.36,
       waveFreq: 0.11,
-      foamColor: 0xe6f7ff,
+      foamColor: isMaster ? 0xc4b5fd : 0xe6f7ff,
       skyReflectColor: 0x7dd3fc,
     });
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
@@ -740,12 +763,13 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
     const finishRun = (won: boolean, reason: string) => {
       if (ended) return;
       ended = true;
+      const finalScore = Math.round(score * (isMaster ? 1.25 : 1));
       onSessionEndRef.current({
-        score: Math.round(score),
+        score: finalScore,
         won,
-        summaryLabel: reason,
+        summaryLabel: `${isMaster ? 'Dusk Squadron · ' : ''}${reason}`,
         metrics: [
-          { label: 'Score', value: Math.round(score).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Wave', value: `${wave}` },
           { label: 'Downed', value: `${kills}` },
         ],
@@ -1061,7 +1085,7 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -1070,35 +1094,46 @@ export function SkyAce3D({ phase, runId, touchControls, onSessionEnd }: SkyAce3D
       {phase === 'active' && (
         <>
           {/* Compact Top-Left Telemetry HUD (no backdrop-blur over WebGL) */}
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Hull</div>
+                <div
+                  className={`font-mono text-base font-bold tabular-nums ${
+                    hud.hull > 45 ? 'text-emerald-400' : hud.hull > 20 ? 'text-amber-400' : 'text-red-400'
+                  }`}
+                >
+                  {hud.hull}%
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  {hud.wave} <span className="text-xs text-slate-400">· x{hud.combo}</span>
+                </div>
+              </div>
+              <div className="hidden sm:block bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Airspeed / Alt</div>
+                <div className="font-mono text-sm font-semibold text-sky-300 tabular-nums">
+                  {hud.speed} kt · {hud.alt} m
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Hull</div>
-              <div
-                className={`font-mono text-base font-bold tabular-nums ${
-                  hud.hull > 45 ? 'text-emerald-400' : hud.hull > 20 ? 'text-amber-400' : 'text-red-400'
-                }`}
-              >
-                {hud.hull}%
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                {hud.wave} <span className="text-xs text-slate-400">· x{hud.combo}</span>
-              </div>
-            </div>
-            <div className="hidden sm:block bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Airspeed / Alt</div>
-              <div className="font-mono text-sm font-semibold text-sky-300 tabular-nums">
-                {hud.speed} kt · {hud.alt} m
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Day Sortie"
+              masterLabel="Dusk Squadron"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={450}
+              masterAccentClass="bg-fuchsia-400 text-[#18051c]"
+              onSelect={setPackId}
+            />
           </div>
 
           {/* Center Crosshair */}

@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  GLACIER_NIGHT_POWDER_UNLOCK_PTS,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createCorduroySnowTextures,
@@ -157,12 +162,20 @@ function buildSkierModel(): THREE.Group {
   return g;
 }
 
+type GlacierPackId = 'alpine-day' | 'night-powder';
+
 export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }: GlacierDownhill3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
+
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<GlacierPackId>('alpine-day');
+  const packRef = useRef<GlacierPackId>('alpine-day');
+  packRef.current = packId;
+  const nightUnlocked = studioXp >= GLACIER_NIGHT_POWDER_UNLOCK_PTS;
 
   const [hud, setHud] = useState({
     distPct: 0,
@@ -176,38 +189,99 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
   const vInputRef = useRef({ steer: 0, tuck: false, jump: false });
 
   useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
+
+  useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const activePack: GlacierPackId =
+      packRef.current === 'night-powder' && loadProgression().xp >= GLACIER_NIGHT_POWDER_UNLOCK_PTS
+        ? 'night-powder'
+        : 'alpine-day';
+    const isNight = activePack === 'night-powder';
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x7cb9e8,
-      fogColor: 0xcbe7fb,
-      fogExp2: 0.0052,
-      exposure: 1.08,
-      envTheme: 'snow',
-      bloom: { strength: 0.3, radius: 0.4, threshold: 0.9 },
+      backgroundColor: isNight ? 0x050b1d : 0x7cb9e8,
+      fogColor: isNight ? 0x0a1930 : 0xcbe7fb,
+      fogExp2: isNight ? 0.0058 : 0.0052,
+      exposure: isNight ? 1.18 : 1.08,
+      envTheme: isNight ? 'space' : 'snow',
+      bloom: { strength: isNight ? 0.42 : 0.3, radius: 0.42, threshold: isNight ? 0.8 : 0.9 },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#1e5ea8', '#7cb9e8', '#e5f2fc', {
-      sunDir: [0.42, 0.46, -0.78],
-      sunColor: 0xfff8e2,
-      cloudDensity: 0.62,
-    });
+    const skyDome = createSkyGradientDome(
+      isNight ? '#030712' : '#1e5ea8',
+      isNight ? '#0b2545' : '#7cb9e8',
+      isNight ? '#115e59' : '#e5f2fc',
+      {
+        sunDir: isNight ? [-0.36, 0.52, -0.78] : [0.42, 0.46, -0.78],
+        sunColor: isNight ? 0xcbd5e1 : 0xfff8e2,
+        cloudDensity: isNight ? 0.35 : 0.62,
+      }
+    );
     scene.add(skyDome);
 
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xfff8ea,
-      keyIntensity: 2.38,
+      keyColor: isNight ? 0xbae6fd : 0xfff8ea,
+      keyIntensity: isNight ? 1.55 : 2.38,
       keyPos: [32, 46, 22],
-      hemiSky: 0xdbeafe,
-      hemiGround: 0x64748b,
-      hemiIntensity: 0.84,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.78,
+      hemiSky: isNight ? 0x38bdf8 : 0xdbeafe,
+      hemiGround: isNight ? 0x0f172a : 0x64748b,
+      hemiIntensity: isNight ? 0.68 : 0.84,
+      rimColor: isNight ? 0x34d399 : 0x38bdf8,
+      rimIntensity: isNight ? 1.05 : 0.78,
       shadowBounds: 46,
       castShadow: !isSoftwareGl,
     });
+
+    // Sweeping Aurora Borealis ribbons & glowing snowfall for Night Powder pack
+    const auroraRibbons: THREE.Mesh[] = [];
+    let nightSnowPoints: THREE.Points | null = null;
+    if (isNight) {
+      const auroraColors = [0x34d399, 0x22d3ee, 0x818cf8];
+      for (let i = 0; i < 3; i++) {
+        const ribCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-125, 16 + i * 6, -155 - i * 16),
+          new THREE.Vector3(-38, 28 + i * 5, -162 - i * 12),
+          new THREE.Vector3(38, 20 + i * 7, -158 - i * 16),
+          new THREE.Vector3(125, 32 + i * 5, -150 - i * 10),
+        ]);
+        const ribGeo = new THREE.TubeGeometry(ribCurve, 28, 3.2 - i * 0.4, 6, false);
+        ribGeo.scale(1, 3.2, 0.28);
+        const ribMat = new THREE.MeshBasicMaterial({
+          color: auroraColors[i],
+          transparent: true,
+          opacity: 0.24 - i * 0.04,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        const rib = new THREE.Mesh(ribGeo, ribMat);
+        scene.add(rib);
+        auroraRibbons.push(rib);
+      }
+
+      const snowCount = 220;
+      const snowPos = new Float32Array(snowCount * 3);
+      for (let i = 0; i < snowCount; i++) {
+        snowPos[i * 3] = (Math.random() - 0.5) * 44;
+        snowPos[i * 3 + 1] = Math.random() * 18;
+        snowPos[i * 3 + 2] = -Math.random() * 90;
+      }
+      const snowGeo = new THREE.BufferGeometry();
+      snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+      const snowMat = new THREE.PointsMaterial({
+        color: 0xe0f2fe,
+        size: 0.18,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+      nightSnowPoints = new THREE.Points(snowGeo, snowMat);
+      scene.add(nightSnowPoints);
+    }
 
     const courseLength = 1260;
     const slopeAngle = 0.19;
@@ -229,9 +303,9 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
         outerRadius: 245,
         height: 46,
         seed: 7.1,
-        baseColor: 0x334155,
-        midColor: 0x64748b,
-        peakColor: 0xf8fafc,
+        baseColor: isNight ? 0x0f172a : 0x334155,
+        midColor: isNight ? 0x1e3a5f : 0x64748b,
+        peakColor: isNight ? 0xbae6fd : 0xf8fafc,
         snowLine: 0.42,
       })
     );
@@ -256,12 +330,13 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
     const piste = new THREE.Mesh(
       pisteGeo,
       new THREE.MeshStandardMaterial({
+        color: isNight ? 0x60a5fa : 0xffffff,
         map: snowMap,
         normalMap: snowNormal,
         normalScale: new THREE.Vector2(0.75, 0.75),
         roughnessMap: snowRough,
-        roughness: 0.58,
-        metalness: 0.05,
+        roughness: isNight ? 0.62 : 0.58,
+        metalness: isNight ? 0.1 : 0.05,
       })
     );
     piste.position.z = -courseLength * 0.5;
@@ -436,8 +511,21 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
     const poleGeo = new THREE.CylinderGeometry(0.075, 0.085, 2.75, 10);
     const poleBaseGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.14, 10);
     const bannerGeo = createBeveledBox(0.95, 0.6, 0.06, 0.02, 1);
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.32 });
-    const blueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.32 });
+    const redMat = new THREE.MeshStandardMaterial({
+      color: isNight ? 0xfb7185 : 0xef4444,
+      emissive: isNight ? 0xe11d48 : 0x000000,
+      emissiveIntensity: isNight ? 1.15 : 0,
+      roughness: 0.32,
+    });
+    const blueMat = new THREE.MeshStandardMaterial({
+      color: isNight ? 0x38bdf8 : 0x2563eb,
+      emissive: isNight ? 0x0284c7 : 0x000000,
+      emissiveIntensity: isNight ? 1.2 : 0,
+      roughness: 0.32,
+    });
+    const beaconGeo = new THREE.SphereGeometry(0.16, 8, 8);
+    const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xfda4af });
+    const blueBeaconMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
 
     for (let i = 0; i < 24; i++) {
       const gz = -48 - i * 48;
@@ -459,6 +547,14 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
       const flag = new THREE.Mesh(bannerGeo, mat);
       flag.position.set(0, 2.35, 0);
       gg.add(lp, lb, rp, rb, flag);
+      if (isNight) {
+        const bMat = isRed ? redBeaconMat : blueBeaconMat;
+        const lOrb = new THREE.Mesh(beaconGeo, bMat);
+        lOrb.position.set(-width * 0.5, 2.82, 0);
+        const rOrb = new THREE.Mesh(beaconGeo, bMat);
+        rOrb.position.set(width * 0.5, 2.82, 0);
+        gg.add(lOrb, rOrb);
+      }
       worldTilt.add(gg);
 
       gates.push({ z: gz, x: gx, width, isRed, cleared: false, missed: false, mesh: gg });
@@ -482,7 +578,9 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
     rampGeo.center();
     rampGeo.rotateY(-Math.PI * 0.5);
     const rampMat = new THREE.MeshPhysicalMaterial({
-      color: 0xbae6fd,
+      color: isNight ? 0x38bdf8 : 0xbae6fd,
+      emissive: isNight ? 0x0369a1 : 0x000000,
+      emissiveIntensity: isNight ? 0.55 : 0,
       roughness: 0.2,
       clearcoat: 0.9,
     });
@@ -567,8 +665,8 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
       worldTilt.updateMatrixWorld(true);
       const initPos = new THREE.Vector3();
       skier.getWorldPosition(initPos);
-      camera.position.set(initPos.x * 0.85, initPos.y + 6.8, initPos.z + 7.2);
-      camera.lookAt(initPos.x, initPos.y - 1.4, initPos.z - 14);
+      camera.position.set(initPos.x * 0.85, initPos.y + 4.4, initPos.z + 7.8);
+      camera.lookAt(initPos.x, initPos.y + 0.1, initPos.z - 26);
       skyDome.position.copy(camera.position);
       setHud({ distPct: 0, speed: 68, gatesHit: 0, totalGates: gates.length, elapsed: 0, penalty: 0 });
     };
@@ -578,12 +676,13 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
       if (ended) return;
       ended = true;
       const officialTime = raceTime + penalty;
-      const score = Math.max(400, Math.round(3200 - officialTime * 38 + gatesHit * 95));
+      const baseScore = Math.max(400, Math.round(3200 - officialTime * 38 + gatesHit * 95));
+      const score = isNight ? Math.round(baseScore * 1.25) : baseScore;
       onSessionEndRef.current({
         score,
         won: gatesHit >= 18,
         timeMs: Math.round(officialTime * 1000),
-        summaryLabel: `${gatesHit}/${gates.length} gates carved · Official time ${formatRaceTime(officialTime)}`,
+        summaryLabel: `${isNight ? 'Night Powder · ' : ''}${gatesHit}/${gates.length} gates carved · Official time ${formatRaceTime(officialTime)}`,
         metrics: [
           { label: 'Time', value: formatRaceTime(officialTime) },
           { label: 'Gates', value: `${gatesHit}/${gates.length}` },
@@ -664,7 +763,7 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
           -latVel * 0.35 + (Math.random() - 0.5) * 2,
           1.8 + Math.random() * 1.4,
           4,
-          0xe0f2fe,
+          isNight ? 0x38bdf8 : 0xe0f2fe,
           0.55,
           0.32
         );
@@ -690,10 +789,26 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
       particles.update(dt, -10);
 
       skier.getWorldPosition(skierWorldPos);
-      camWorldTarget.set(skierWorldPos.x * 0.85, skierWorldPos.y + 6.8, skierWorldPos.z + 7.2);
+      camWorldTarget.set(skierWorldPos.x * 0.85, skierWorldPos.y + 4.4, skierWorldPos.z + 7.8);
       camera.position.lerp(camWorldTarget, Math.min(1, dt * 10));
-      camera.lookAt(skierWorldPos.x, skierWorldPos.y - 1.4, skierWorldPos.z - 14);
+      camera.lookAt(skierWorldPos.x, skierWorldPos.y + 0.1, skierWorldPos.z - 26);
       skyDome.position.copy(camera.position);
+      for (let i = 0; i < auroraRibbons.length; i++) {
+        auroraRibbons[i].position.set(
+          camera.position.x,
+          camera.position.y + Math.sin(elapsed * 0.55 + i) * 2.2,
+          camera.position.z
+        );
+      }
+      if (nightSnowPoints) {
+        nightSnowPoints.position.set(camera.position.x, camera.position.y - 6, camera.position.z - 35);
+        const sArr = nightSnowPoints.geometry.attributes.position.array as Float32Array;
+        for (let i = 0; i < sArr.length; i += 3) {
+          sArr[i + 1] -= dt * 4.2;
+          if (sArr[i + 1] < 0) sArr[i + 1] = 18;
+        }
+        nightSnowPoints.geometry.attributes.position.needsUpdate = true;
+      }
       rig.updateKeyTarget(skierWorldPos.x, skierWorldPos.y, skierWorldPos.z, 32, 46, 22);
 
       hudTimer += dt;
@@ -724,7 +839,7 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
       window.removeEventListener('keyup', onKeyUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -732,24 +847,59 @@ export function GlacierDownhill3D({ phase, runId, touchControls, onSessionEnd }:
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Run Time</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                {formatRaceTime(hud.elapsed + hud.penalty)}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Run Time</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  {formatRaceTime(hud.elapsed + hud.penalty)}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Gates</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                  {hud.gatesHit}/{hud.totalGates}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed · Progress</div>
+                <div className="font-mono text-sm font-semibold text-white tabular-nums">
+                  {hud.speed} km/h · {hud.distPct}%
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Gates</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
-                {hud.gatesHit}/{hud.totalGates}
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed · Progress</div>
-              <div className="font-mono text-sm font-semibold text-white tabular-nums">
-                {hud.speed} km/h · {hud.distPct}%
-              </div>
+
+            <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-lg bg-[#0E131D]/90 border border-white/15 w-fit">
+              <button
+                type="button"
+                onClick={() => setPackId('alpine-day')}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer transition-colors ${
+                  packId === 'alpine-day'
+                    ? 'bg-sky-400 text-[#05121d]'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Alpine Day
+              </button>
+              <button
+                type="button"
+                disabled={!nightUnlocked}
+                title={
+                  nightUnlocked
+                    ? 'Night Powder (+25% score bonus)'
+                    : `Unlocks at ${GLACIER_NIGHT_POWDER_UNLOCK_PTS} studio pts`
+                }
+                onClick={() => nightUnlocked && setPackId('night-powder')}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors ${
+                  packId === 'night-powder'
+                    ? 'bg-emerald-400 text-[#04140e] cursor-pointer'
+                    : nightUnlocked
+                    ? 'text-slate-300 hover:text-white cursor-pointer'
+                    : 'text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {nightUnlocked ? 'Night Powder' : `Night (${GLACIER_NIGHT_POWDER_UNLOCK_PTS} pts)`}
+              </button>
             </div>
           </div>
 

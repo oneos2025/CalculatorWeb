@@ -401,6 +401,20 @@ export const MODULES_CATALOG: ModuleMeta[] = [
     accentHex: '#F59E0B',
     featured: true,
   },
+  {
+    id: 'abyssal-trench',
+    title: 'Abyssal Trench 3D',
+    category: 'Action',
+    seats: 'Solo · Pair Room',
+    avgSession: '2–4 min',
+    tagline: 'Deep-sea submarine navigator with sonar pings, bioluminescent reefs, and trench pressure.',
+    description:
+      'Pilot a twin-floodlit research submarine through dramatic basalt canyon trenches lined with glowing corals and amber hydrothermal vents. Fire sonar pings to reveal hidden salvage crates, manage crush-depth pressure, and unlock Abyss Midnight with patrolling angler drones.',
+    controlsSummary: 'WASD / Arrows Steer · Space Sonar Ping · Shift Boost · P Pause',
+    image: '/src/assets/images/abyssal_trench_cover_1797852270212.jpg',
+    accentHex: '#22D3EE',
+    featured: true,
+  },
 ];
 
 export const SHARED_ROOM_MODULE_IDS: ReadonlySet<ModuleId> = new Set<ModuleId>([

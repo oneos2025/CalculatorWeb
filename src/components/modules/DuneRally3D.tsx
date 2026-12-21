@@ -3,7 +3,12 @@ import * as THREE from 'three';
 import { formatRaceTime } from '../../engines/apex-circuit/engine';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
+import { StagePackBar } from '../StagePackBar';
 import {
   addThreePointLighting,
   createCanvasTexture,
@@ -349,6 +354,12 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 400;
+
   const [hud, setHud] = useState({
     lap: 1,
     pos: 1,
@@ -360,35 +371,47 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
   const vInputRef = useRef({ left: false, right: false, accel: false, brake: false, boost: false });
 
   useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
+
+  useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 400;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x3b1f14,
-      fogColor: 0xd98c5f,
-      fogExp2: 0.0046,
-      exposure: 1.12,
+      backgroundColor: isMaster ? 0x1e0e18 : 0x3b1f14,
+      fogColor: isMaster ? 0x7c2d3a : 0xd98c5f,
+      fogExp2: isMaster ? 0.0052 : 0.0046,
+      exposure: isMaster ? 1.18 : 1.12,
       envTheme: 'canyon',
-      bloom: { strength: 0.34, radius: 0.42, threshold: 0.88 },
+      bloom: { strength: isMaster ? 0.44 : 0.34, radius: 0.44, threshold: isMaster ? 0.82 : 0.88 },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#23203d', '#c2653b', '#f4bd86', {
-      sunDir: [-0.48, 0.34, -0.81],
-      sunColor: 0xffe4b2,
-      cloudDensity: 0.6,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#120826' : '#23203d',
+      isMaster ? '#9f1239' : '#c2653b',
+      isMaster ? '#fb923c' : '#f4bd86',
+      {
+        sunDir: isMaster ? [-0.42, 0.16, -0.89] : [-0.48, 0.34, -0.81],
+        sunColor: isMaster ? 0xfb7185 : 0xffe4b2,
+        cloudDensity: isMaster ? 0.45 : 0.6,
+        starDensity: isMaster ? 0.55 : 0,
+      }
+    );
     scene.add(skyDome);
 
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xffd5a0,
-      keyIntensity: 2.55,
+      keyColor: isMaster ? 0xfda4af : 0xffd5a0,
+      keyIntensity: isMaster ? 2.15 : 2.55,
       keyPos: [38, 48, 28],
-      hemiSky: 0xfdc89c,
-      hemiGround: 0x5c2f1b,
-      hemiIntensity: 0.75,
-      rimColor: 0x60a5fa,
-      rimIntensity: 0.72,
+      hemiSky: isMaster ? 0xfb923c : 0xfdc89c,
+      hemiGround: isMaster ? 0x2a1019 : 0x5c2f1b,
+      hemiIntensity: isMaster ? 0.68 : 0.75,
+      rimColor: isMaster ? 0x38bdf8 : 0x60a5fa,
+      rimIntensity: isMaster ? 1.05 : 0.72,
       shadowBounds: 52,
       castShadow: !isSoftwareGl,
     });
@@ -773,9 +796,9 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
     const totalLaps = 3;
 
     const resetRun = () => {
-      const startSample = samples[segCount - 3];
-      px = startSample.x;
-      pz = startSample.z;
+      const startSample = samples[Math.max(0, segCount - 5)];
+      px = startSample.x + startSample.nx * 2.4;
+      pz = startSample.z + startSample.nz * 2.4;
       heading = Math.atan2(startSample.tx, startSample.tz);
       speed = 0;
       nitro = 100;
@@ -785,8 +808,10 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
       raceTime = 0;
       ended = false;
       particles.reset();
+      const gridOffsets = [-2.8, 2.8, -2.2];
       rivals.forEach((r, idx) => {
-        r.s = totalLen - 6 - idx * 4.5;
+        r.offset = gridOffsets[idx % gridOffsets.length];
+        r.s = (totalLen - 2 - idx * 5.2 + totalLen) % totalLen;
         r.lap = 1;
         const rs = sampleAtDist(r.s);
         r.x = rs.x + rs.nx * r.offset;
@@ -810,12 +835,13 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
       const won = pos === 1;
       const timeBonus = Math.max(0, Math.round((150 - raceTime) * 35));
       const posBonus = pos === 1 ? 1200 : pos === 2 ? 750 : pos === 3 ? 450 : 250;
-      const score = posBonus + timeBonus;
+      const baseScore = posBonus + timeBonus;
+      const score = isMaster ? Math.round(baseScore * 1.25) : baseScore;
       onSessionEndRef.current({
         score,
         won,
         timeMs: Math.round(raceTime * 1000),
-        summaryLabel: `Finished P${pos} in ${formatRaceTime(raceTime)} across 3 canyon laps`,
+        summaryLabel: `${isMaster ? 'Sunset Mirage · ' : ''}Finished P${pos} in ${formatRaceTime(raceTime)} across 3 canyon laps`,
         metrics: [
           { label: 'Finish', value: `P${pos} / 4` },
           { label: 'Time', value: formatRaceTime(raceTime) },
@@ -1020,7 +1046,7 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
       window.removeEventListener('keyup', onKeyUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -1028,31 +1054,42 @@ export function DuneRally3D({ phase, runId, touchControls, onSessionEnd }: DuneR
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Pos / Lap</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
-                P{hud.pos} · {hud.lap}/3
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 flex flex-col gap-2">
+            <div className="pointer-events-none flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Pos / Lap</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">
+                  P{hud.pos} · {hud.lap}/3
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.speed} <span className="text-xs text-slate-400">km/h</span>
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Time</div>
+                <div className="font-mono text-base font-bold text-sky-300 tabular-nums">
+                  {formatRaceTime(hud.elapsed)}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Nitro</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
+                  {hud.nitro}%
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Speed</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.speed} <span className="text-xs text-slate-400">km/h</span>
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Time</div>
-              <div className="font-mono text-base font-bold text-sky-300 tabular-nums">
-                {formatRaceTime(hud.elapsed)}
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Nitro</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">
-                {hud.nitro}%
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Noon Canyon"
+              masterLabel="Sunset Mirage"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={400}
+              masterAccentClass="bg-rose-400 text-[#19050c]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

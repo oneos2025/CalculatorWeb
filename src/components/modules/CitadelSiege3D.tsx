@@ -3,7 +3,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { soundEngine } from '../../utils/audio';
 import { triggerGamepadRumble } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createGridTileTexture,
@@ -20,6 +24,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface CitadelSiege3DProps {
   phase: ShellPhase;
@@ -279,6 +284,12 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
   const triggerMeteorRef = useRef<() => void>(() => {});
   const triggerFreezeRef = useRef<() => void>(() => {});
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 500;
+
   const [hud, setHud] = useState({
     gold: 200,
     lives: 15,
@@ -294,30 +305,52 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
   });
 
   useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
+
+  useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 500;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0d1828,
-      fogColor: 0x1a2c44,
-      fogExp2: 0.0052,
-      exposure: 1.14,
-      envTheme: 'coastal',
-      bloom: { strength: 0.36, radius: 0.42, threshold: 0.86 },
+      backgroundColor: isMaster ? 0x1a0b0e : 0x0d1828,
+      fogColor: isMaster ? 0x451a1d : 0x1a2c44,
+      fogExp2: isMaster ? 0.0058 : 0.0052,
+      exposure: isMaster ? 1.18 : 1.14,
+      envTheme: isMaster ? 'sunset' : 'coastal',
+      bloom: {
+        strength: isMaster ? 0.48 : 0.36,
+        radius: 0.44,
+        threshold: isMaster ? 0.8 : 0.86,
+      },
     });
     const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#0c192c', '#1e3a5f', '#4a6b8a');
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#120714' : '#0c192c',
+      isMaster ? '#5c1d24' : '#1e3a5f',
+      isMaster ? '#c2410c' : '#4a6b8a',
+      isMaster
+        ? {
+            sunDir: [-0.46, 0.2, -0.86],
+            sunColor: 0xfb923c,
+            cloudDensity: 0.52,
+            starDensity: 0.45,
+          }
+        : undefined
+    );
     scene.add(skyDome);
     addThreePointLighting(scene, {
-      keyColor: 0xffeacc,
-      keyIntensity: 2.45,
+      keyColor: isMaster ? 0xffb380 : 0xffeacc,
+      keyIntensity: isMaster ? 2.6 : 2.45,
       keyPos: [26, 40, 20],
-      hemiSky: 0x93c5fd,
-      hemiGround: 0x1e293b,
-      hemiIntensity: 0.78,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.85,
+      hemiSky: isMaster ? 0xfb923c : 0x93c5fd,
+      hemiGround: isMaster ? 0x261012 : 0x1e293b,
+      hemiIntensity: isMaster ? 0.7 : 0.78,
+      rimColor: isMaster ? 0x22d3ee : 0x38bdf8,
+      rimIntensity: isMaster ? 1.15 : 0.85,
       shadowBounds: 38,
       castShadow: !isSoftwareGl,
     });
@@ -992,12 +1025,16 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
       if (ended) return;
       ended = true;
       soundEngine.setMusicState('strategy', 0.45);
+      const baseScore = score + gold * 2 + lives * 50;
+      const finalScore = isMaster ? Math.round(baseScore * 1.25) : Math.round(baseScore);
       onSessionEndRef.current({
-        score: Math.round(score + gold * 2 + lives * 50),
+        score: finalScore,
         won,
-        summaryLabel: won ? `Citadel defended through all ${totalWaves} waves!` : `Citadel breached on Wave ${wave}`,
+        summaryLabel: `${isMaster ? 'Ember Siege · ' : ''}${
+          won ? `Citadel defended through all ${totalWaves} waves!` : `Citadel breached on Wave ${wave}`
+        }`,
         metrics: [
-          { label: 'Score', value: Math.round(score + gold * 2).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Wave', value: `${Math.min(wave, totalWaves)}/${totalWaves}` },
           { label: 'Lives Left', value: `${Math.max(0, lives)}` },
         ],
@@ -1279,7 +1316,7 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -1287,21 +1324,32 @@ export function CitadelSiege3D({ phase, runId, onSessionEnd }: CitadelSiege3DPro
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Gold</div>
-              <div className="font-mono text-base font-bold text-amber-400 tabular-nums">{hud.gold}g</div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Citadel</div>
-              <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.lives} HP</div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.wave}/{hud.totalWaves}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Gold</div>
+                <div className="font-mono text-base font-bold text-amber-400 tabular-nums">{hud.gold}g</div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Citadel</div>
+                <div className="font-mono text-base font-bold text-emerald-400 tabular-nums">{hud.lives} HP</div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.wave}/{hud.totalWaves}
+                </div>
               </div>
             </div>
+            <StagePackBar
+              defaultLabel="Highland Keep"
+              masterLabel="Ember Siege"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={500}
+              masterAccentClass="bg-orange-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {hud.warlordMaxHp > 0 && (

@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { soundEngine } from '../../utils/audio';
 import { getGamepadInput } from '../../utils/gamepad';
-import { getActiveModifierTempoScale, subscribeProgression } from '../../utils/progression';
+import {
+  getActiveModifierTempoScale,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import {
   addThreePointLighting,
   createMetalPBRTextures,
@@ -18,6 +22,7 @@ import {
 } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface MechArena3DProps {
   phase: ShellPhase;
@@ -251,43 +256,70 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
   const onSessionEndRef = useRef(onSessionEnd);
   onSessionEndRef.current = onSessionEnd;
 
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 550;
+
   const [hud, setHud] = useState({ score: 0, hp: 100, wave: 1, kills: 0, salvoReady: true });
   const vInRef = useRef({ moveX: 0, moveZ: 0, fire: false, salvo: false });
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
 
   useEffect(() => {
     const mountEl = mountRef.current;
     if (!mountEl) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 550;
+
     const studio = createStudioScene(mountEl, {
-      backgroundColor: 0x0c101a,
-      fogColor: 0x161c2b,
-      fogExp2: 0.0085,
-      exposure: 1.16,
+      backgroundColor: isMaster ? 0x050b1c : 0x0c101a,
+      fogColor: isMaster ? 0x0e1d40 : 0x161c2b,
+      fogExp2: isMaster ? 0.008 : 0.0085,
+      exposure: isMaster ? 1.22 : 1.16,
       envTheme: 'neon',
-      bloom: { strength: 0.42, radius: 0.44, threshold: 0.82 },
+      bloom: {
+        strength: isMaster ? 0.52 : 0.42,
+        radius: 0.46,
+        threshold: isMaster ? 0.78 : 0.82,
+      },
     });
     const { scene, isSoftwareGl, maxAnisotropy } = studio;
 
-    const skyDome = createSkyGradientDome('#0a0e18', '#1f293c', '#542a16', {
-      cloudDensity: 0.25,
-      starDensity: 0.35,
-    });
+    const skyDome = createSkyGradientDome(
+      isMaster ? '#030816' : '#0a0e18',
+      isMaster ? '#0d2552' : '#1f293c',
+      isMaster ? '#1d4ed8' : '#542a16',
+      {
+        cloudDensity: isMaster ? 0.18 : 0.25,
+        starDensity: isMaster ? 0.78 : 0.35,
+      }
+    );
     scene.add(skyDome);
     const rig = addThreePointLighting(scene, {
-      keyColor: 0xffd5a0,
-      keyIntensity: 2.4,
+      keyColor: isMaster ? 0x93c5fd : 0xffd5a0,
+      keyIntensity: isMaster ? 2.55 : 2.4,
       keyPos: [22, 34, 18],
-      hemiSky: 0x67e8f9,
-      hemiGround: 0x7c2d12,
-      hemiIntensity: 0.72,
-      rimColor: 0x38bdf8,
-      rimIntensity: 0.98,
+      hemiSky: isMaster ? 0x38bdf8 : 0x67e8f9,
+      hemiGround: isMaster ? 0x0b1636 : 0x7c2d12,
+      hemiIntensity: isMaster ? 0.76 : 0.72,
+      rimColor: isMaster ? 0xf59e0b : 0x38bdf8,
+      rimIntensity: isMaster ? 1.15 : 0.98,
       shadowBounds: 40,
       castShadow: !isSoftwareGl,
     });
 
-    const metalPbr = createMetalPBRTextures('#7c8899', maxAnisotropy, 2, 2);
-    const deckPbr = createTechPanelPBRTextures('#171e2c', '#06b6d4', maxAnisotropy, 12, 12);
+    const metalPbr = createMetalPBRTextures(isMaster ? '#6c8ab5' : '#7c8899', maxAnisotropy, 2, 2);
+    const deckPbr = createTechPanelPBRTextures(
+      isMaster ? '#0d1933' : '#171e2c',
+      isMaster ? '#38bdf8' : '#06b6d4',
+      maxAnisotropy,
+      12,
+      12
+    );
 
     const arenaHalf = 30;
     const floor = new THREE.Mesh(
@@ -606,12 +638,13 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
     const finishRun = () => {
       if (ended) return;
       ended = true;
+      const finalScore = isMaster ? Math.round(score * 1.25) : Math.round(score);
       onSessionEndRef.current({
-        score: Math.round(score),
+        score: finalScore,
         won: wave >= 4 || kills >= 14,
-        summaryLabel: `Foundry Wave ${wave} · ${kills} rogue mechs dismantled`,
+        summaryLabel: `${isMaster ? 'Cobalt Foundry · ' : ''}Foundry Wave ${wave} · ${kills} rogue mechs dismantled`,
         metrics: [
-          { label: 'Score', value: Math.round(score).toLocaleString() },
+          { label: 'Score', value: finalScore.toLocaleString() },
           { label: 'Wave', value: `${wave}` },
           { label: 'Mechs Down', value: `${kills}` },
         ],
@@ -839,7 +872,7 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
       window.removeEventListener('pointerup', onPointerUp);
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative w-full h-full">
@@ -847,29 +880,40 @@ export function MechArena3D({ phase, runId, touchControls, onSessionEnd }: MechA
 
       {phase === 'active' && (
         <>
-          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-wrap gap-2">
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
-              <div className="font-mono text-base font-bold text-white tabular-nums">
-                {hud.score.toLocaleString()}
+          <div className="fixed top-3 left-3 sm:top-4 sm:left-4 z-10 pointer-events-none flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Score</div>
+                <div className="font-mono text-base font-bold text-white tabular-nums">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Reactor Armor</div>
+                <div
+                  className={`font-mono text-base font-bold tabular-nums ${
+                    hud.hp > 45 ? 'text-emerald-400' : hud.hp > 20 ? 'text-amber-400' : 'text-red-400'
+                  }`}
+                >
+                  {hud.hp}%
+                </div>
+              </div>
+              <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave · Salvo [E]</div>
+                <div className="font-mono text-sm font-bold text-cyan-300 tabular-nums">
+                  W{hud.wave} · {hud.salvoReady ? 'READY' : 'RECHARGING'}
+                </div>
               </div>
             </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Reactor Armor</div>
-              <div
-                className={`font-mono text-base font-bold tabular-nums ${
-                  hud.hp > 45 ? 'text-emerald-400' : hud.hp > 20 ? 'text-amber-400' : 'text-red-400'
-                }`}
-              >
-                {hud.hp}%
-              </div>
-            </div>
-            <div className="bg-[#0E131D]/90 border border-white/15 rounded-lg px-3 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-400">Wave · Salvo [E]</div>
-              <div className="font-mono text-sm font-bold text-cyan-300 tabular-nums">
-                W{hud.wave} · {hud.salvoReady ? 'READY' : 'RECHARGING'}
-              </div>
-            </div>
+            <StagePackBar
+              defaultLabel="Forge Bay"
+              masterLabel="Cobalt Foundry"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={550}
+              masterAccentClass="bg-blue-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {touchControls && (

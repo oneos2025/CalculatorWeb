@@ -21,6 +21,7 @@ import { getGamepadInput, triggerGamepadRumble } from '../../utils/gamepad';
 import {
   getActiveModifierTempoScale,
   getCabinetFinish,
+  isExtraEquipped,
   loadProgression,
   subscribeProgression,
 } from '../../utils/progression';
@@ -598,8 +599,18 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
       }
     };
 
-    // Subscribe to live Studio Cabinet Finish updates
+    let prismIceActive = isExtraEquipped(loadProgression(), 'drift-prism-ice');
+    let auroraTrailActive = isExtraEquipped(loadProgression(), 'trail-aurora');
+    let solarTrailActive = isExtraEquipped(loadProgression(), 'trail-solar');
+    if (prismIceActive) {
+      accentGlowMat.color.setHex(0x22d3ee);
+    }
+
+    // Subscribe to live Studio Cabinet Finish & Vault Extras updates
     const unsubProg = subscribeProgression((nextProg) => {
+      prismIceActive = isExtraEquipped(nextProg, 'drift-prism-ice');
+      auroraTrailActive = isExtraEquipped(nextProg, 'trail-aurora');
+      solarTrailActive = isExtraEquipped(nextProg, 'trail-solar');
       const nextFinish = getCabinetFinish(nextProg.selectedThemeId);
       const nextCabinetSet = buildCabinetTex(nextFinish.woodBaseHex, nextFinish.woodStreakHex);
       cabinetTexSet.map.dispose();
@@ -611,9 +622,16 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
       cabinetMat.roughnessMap = nextCabinetSet.roughnessMap;
       cabinetMat.needsUpdate = true;
       metalTrimMat.color.setHex(nextFinish.metalHex);
-      accentGlowMat.color.setHex(nextFinish.glowHex);
+      const glowColor = prismIceActive
+        ? 0x22d3ee
+        : auroraTrailActive
+        ? 0x67e8f9
+        : solarTrailActive
+        ? 0xfb923c
+        : nextFinish.glowHex;
+      accentGlowMat.color.setHex(glowColor);
 
-      const nextDeck = createRinkDeckTexture(nextFinish.glowHex, maxAnisotropy);
+      const nextDeck = createRinkDeckTexture(glowColor, maxAnisotropy);
       deckTex.dispose();
       deckTex = nextDeck;
       deckMat.map = nextDeck;
@@ -730,13 +748,25 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
             triggerGamepadRumble('light');
             spawnBurst(ev.x, ev.z, 6, 0xfbbf24, (ev.intensity ?? 0.4) * 0.7);
           } else if (ev.type === 'bumper_hit') {
-            soundEngine.play('dash');
+            if (prismIceActive) {
+              soundEngine.playExtraCue('drift-prism-ice');
+            } else {
+              soundEngine.play('dash');
+            }
             triggerGamepadRumble('hit');
-            spawnBurst(ev.x, ev.z, 14, 0xfbbf24, (ev.intensity ?? 0.65) * 1.15);
+            spawnBurst(ev.x, ev.z, 14, prismIceActive ? 0x67e8f9 : 0xfbbf24, (ev.intensity ?? 0.65) * 1.15);
           } else if (ev.type === 'goal_p1') {
-            soundEngine.play('pickup');
+            if (prismIceActive) {
+              soundEngine.playExtraCue('drift-prism-ice');
+            } else if (auroraTrailActive) {
+              soundEngine.playExtraCue('trail-aurora');
+            } else if (solarTrailActive) {
+              soundEngine.playExtraCue('trail-solar');
+            } else {
+              soundEngine.play('pickup');
+            }
             triggerGamepadRumble('boost');
-            spawnBurst(ev.x, ev.z, 26, 0x38bdf8, 1.35);
+            spawnBurst(ev.x, ev.z, 26, prismIceActive ? 0xa78bfa : 0x38bdf8, 1.35);
             setGoalFlash('p1');
             flashTimerRef.current = 0.85;
           } else if (ev.type === 'goal_p2') {
@@ -799,7 +829,18 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
         for (const h of bumperHalos) h.scale.set(pulse, pulse, 1);
       }
       const speedNorm = Math.min(1, Math.hypot(s.puck.vx, s.puck.vz) / 24);
-      puckCoreMat.color.setHex(speedNorm > 0.68 ? 0x38bdf8 : 0xfbbf24);
+      const activePuckHex = prismIceActive
+        ? speedNorm > 0.55
+          ? 0xa78bfa
+          : 0x22d3ee
+        : auroraTrailActive
+        ? 0x22d3ee
+        : solarTrailActive
+        ? 0xfb923c
+        : speedNorm > 0.68
+        ? 0x38bdf8
+        : 0xfbbf24;
+      puckCoreMat.color.setHex(activePuckHex);
 
       // Update trail
       for (let i = TRAIL_COUNT - 1; i > 0; i--) {
@@ -810,7 +851,8 @@ export function DriftRink3D({ phase, runId, touchControls, onSessionEnd }: Drift
       trailHistory[0].z = s.puck.z;
       for (let i = 0; i < TRAIL_COUNT; i++) {
         trailMeshes[i].position.set(trailHistory[i].x, 0.02 + (TRAIL_COUNT - i) * 0.002, trailHistory[i].z);
-        (trailMeshes[i].material as THREE.MeshBasicMaterial).color.setHex(speedNorm > 0.68 ? 0x38bdf8 : 0xfbbf24);
+        const trailHex = prismIceActive && i % 2 === 1 ? 0xc084fc : activePuckHex;
+        (trailMeshes[i].material as THREE.MeshBasicMaterial).color.setHex(trailHex);
       }
 
       // Update spark pool

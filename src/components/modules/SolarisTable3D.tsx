@@ -37,6 +37,7 @@ import {
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createContactShadowTexture, createStudioScene } from '../../utils/threeSetup';
 import { RunOutcome, ShellPhase } from '../ModuleShell';
+import { StagePackBar } from '../StagePackBar';
 
 interface SolarisTable3DProps {
   phase: ShellPhase;
@@ -248,6 +249,15 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
   const stateRef = useRef<SolarisState>(createSolarisState());
   const phaseRef = useRef<ShellPhase>(phase);
   const endCallbackRef = useRef(onSessionEnd);
+  const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
+  const [packId, setPackId] = useState<'default' | 'master'>('default');
+  const packRef = useRef<'default' | 'master'>('default');
+  packRef.current = packId;
+  const masterUnlocked = studioXp >= 500;
+
+  useEffect(() => {
+    return subscribeProgression((p) => setStudioXp(p.xp));
+  }, []);
   const endSentRef = useRef(false);
 
   const inputRef = useRef({
@@ -336,14 +346,20 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
     const mount = mountRef.current;
     if (!mount) return;
 
+    const isMaster = packRef.current === 'master' && loadProgression().xp >= 500;
+
     const studio = createStudioScene(mount, {
-      backgroundColor: 0x160f0b,
-      fogColor: 0x160f0b,
+      backgroundColor: isMaster ? 0x070a18 : 0x160f0b,
+      fogColor: isMaster ? 0x070a18 : 0x160f0b,
       fogNear: 28,
       fogFar: 62,
-      envTheme: 'warm-parlor',
-      exposure: 1.18,
-      bloom: { strength: 0.34, radius: 0.42, threshold: 0.85 },
+      envTheme: isMaster ? 'neon' : 'warm-parlor',
+      exposure: isMaster ? 1.24 : 1.18,
+      bloom: {
+        strength: isMaster ? 0.5 : 0.34,
+        radius: 0.45,
+        threshold: isMaster ? 0.78 : 0.85,
+      },
     });
     const { scene, renderer, isSoftwareGl, maxAnisotropy } = studio;
 
@@ -352,14 +368,14 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
     camera.lookAt(0, 0.3, -0.5);
 
     addThreePointLighting(scene, {
-      hemiSky: 0xffe4b8,
-      hemiGround: 0x261811,
-      hemiIntensity: 0.72,
-      keyColor: 0xfff1d2,
-      keyIntensity: 2.35,
+      hemiSky: isMaster ? 0x93c5fd : 0xffe4b8,
+      hemiGround: isMaster ? 0x0f172a : 0x261811,
+      hemiIntensity: isMaster ? 0.74 : 0.72,
+      keyColor: isMaster ? 0xe0f2fe : 0xfff1d2,
+      keyIntensity: isMaster ? 2.45 : 2.35,
       keyPos: [8, 22, 12],
-      rimColor: 0x38bdf8,
-      rimIntensity: 1.05,
+      rimColor: isMaster ? 0xa855f7 : 0x38bdf8,
+      rimIntensity: isMaster ? 1.32 : 1.05,
       rimPos: [-12, 10, -16],
       shadowBounds: 18,
       shadowMapSize: isSoftwareGl ? 1024 : 2048,
@@ -920,12 +936,15 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
           } else if (ev.type === 'end' && !endSentRef.current) {
             endSentRef.current = true;
             soundEngine.play('end');
+            const finalScore = isMaster ? Math.round(st.score * 1.25) : st.score;
             endCallbackRef.current({
-              score: st.score,
-              won: st.score >= 5000,
-              summaryLabel: st.score >= 10000 ? 'MASTER RUN' : 'SESSION COMPLETE',
+              score: finalScore,
+              won: finalScore >= 5000,
+              summaryLabel: `${isMaster ? 'Midnight Hall · ' : ''}${
+                finalScore >= 10000 ? 'MASTER RUN' : 'SESSION COMPLETE'
+              }`,
               metrics: [
-                { label: 'SCORE', value: st.score.toLocaleString() },
+                { label: 'SCORE', value: finalScore.toLocaleString() },
                 { label: 'BUMPERS', value: String(st.totalBumpers) },
                 { label: 'BANK CLEARS', value: String(st.bankClears) },
                 { label: 'ORBITS', value: String(st.orbitClears) },
@@ -1037,7 +1056,7 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
       ro.disconnect();
       studio.dispose();
     };
-  }, [runId]);
+  }, [runId, packId]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#160f0b] select-none">
@@ -1068,6 +1087,15 @@ export function SolarisTable3D({ phase, runId, onSessionEnd }: SolarisTable3DPro
                 </div>
               )}
             </div>
+            <StagePackBar
+              defaultLabel="Warm Parlor"
+              masterLabel="Midnight Hall"
+              activePack={packId}
+              unlocked={masterUnlocked}
+              unlockPts={500}
+              masterAccentClass="bg-indigo-400 text-[#0A0D13]"
+              onSelect={setPackId}
+            />
           </div>
 
           {/* Center Event Banner */}

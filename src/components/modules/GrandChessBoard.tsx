@@ -41,7 +41,12 @@ import {
 } from '../../engines/grand-chess/engine';
 import { soundEngine } from '../../utils/audio';
 import { triggerGamepadRumble } from '../../utils/gamepad';
-import { getCabinetFinish, loadProgression, subscribeProgression } from '../../utils/progression';
+import {
+  getCabinetFinish,
+  isExtraEquipped,
+  loadProgression,
+  subscribeProgression,
+} from '../../utils/progression';
 import { createWoodPBRTextures } from '../../utils/threeMaterials';
 import { createBeveledBox } from '../../utils/threePrimitives';
 import { createStudioScene } from '../../utils/threeSetup';
@@ -476,7 +481,11 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
         const applied = applyChessMove(cur, fromSq, toSq, promo);
         if (!applied) return;
 
-        soundEngine.play(applied.move.captured ? 'hit' : 'drop');
+        if (isExtraEquipped(loadProgression(), 'chess-marble-obsidian')) {
+          soundEngine.playExtraCue('chess-marble-obsidian');
+        } else {
+          soundEngine.play(applied.move.captured ? 'hit' : 'drop');
+        }
         setSelectedSq(null);
         setPendingPromo(null);
 
@@ -518,7 +527,11 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
       const applied = applyChessMove(cur, fromSq, toSq, promo);
       if (!applied) return;
 
-      soundEngine.play(applied.move.captured ? 'hit' : 'drop');
+      if (isExtraEquipped(loadProgression(), 'chess-marble-obsidian')) {
+        soundEngine.playExtraCue('chess-marble-obsidian');
+      } else {
+        soundEngine.play(applied.move.captured ? 'hit' : 'drop');
+      }
       if (applied.next.inCheck) triggerGamepadRumble('damage');
       else if (applied.move.captured) triggerGamepadRumble('hit');
       setSelectedSq(null);
@@ -543,7 +556,11 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
           if (!aiMove) return;
           const aiApplied = applyUciMove(latest, aiMove.uci);
           if (!aiApplied) return;
-          soundEngine.play(aiApplied.move.captured ? 'hit' : 'drop');
+          if (isExtraEquipped(loadProgression(), 'chess-marble-obsidian')) {
+            soundEngine.playExtraCue('chess-marble-obsidian');
+          } else {
+            soundEngine.play(aiApplied.move.captured ? 'hit' : 'drop');
+          }
           if (aiApplied.next.inCheck) triggerGamepadRumble('damage');
           else if (aiApplied.move.captured) triggerGamepadRumble('hit');
           setChessState(aiApplied.next);
@@ -925,7 +942,22 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
       clearcoat: 0.5,
       clearcoatRoughness: 0.22,
     });
-    mats.brass.color.setHex(initialFinish.metalHex);
+    const applyChessExtras = (prog: ReturnType<typeof loadProgression>, finishHex: number) => {
+      const marbleSet = isExtraEquipped(prog, 'chess-marble-obsidian');
+      mats.ivory.color.setHex(marbleSet ? 0xf8fafc : 0xdccdb4);
+      mats.ivory.roughness = marbleSet ? 0.14 : 0.36;
+      mats.ivory.clearcoat = marbleSet ? 0.94 : 0.32;
+      mats.ivory.needsUpdate = true;
+
+      mats.ebony.color.setHex(marbleSet ? 0x0b1120 : 0x1b2029);
+      mats.ebony.roughness = marbleSet ? 0.1 : 0.28;
+      mats.ebony.metalness = marbleSet ? 0.36 : 0.08;
+      mats.ebony.clearcoat = marbleSet ? 1.0 : 0.58;
+      mats.ebony.needsUpdate = true;
+
+      mats.brass.color.setHex(marbleSet ? 0xf5d07a : finishHex);
+    };
+    applyChessExtras(loadProgression(), initialFinish.metalHex);
     const unsubFinish = subscribeProgression((prog) => {
       const f = getCabinetFinish(prog.selectedThemeId);
       const nextPbr = createWoodPBRTextures(f.woodBaseHex, f.woodStreakHex, maxAnisotropy, 2, 2);
@@ -938,7 +970,7 @@ export function GrandChessBoard({ phase, runId, initialRoomCode = null, onSessio
       walnutPlinthPbr.normalMap.dispose();
       walnutPlinthPbr.roughnessMap.dispose();
       walnutPlinthPbr = nextPbr;
-      mats.brass.color.setHex(f.metalHex);
+      applyChessExtras(prog, f.metalHex);
       requestRenderRef.current();
     });
     const plinth = new THREE.Mesh(createBeveledBox(9.7, 0.48, 9.7, 0.08, 2), walnutFrameMat);

@@ -1200,6 +1200,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     let padSoundCooldown = 0;
     let hitSoundCooldown = 0;
     let finalLapMusicBoosted = false;
+    let wasBoosting = false;
 
     let tempoScale = getActiveModifierTempoScale();
     const applyCarExtras = (prog: ReturnType<typeof loadProgression>) => {
@@ -1316,8 +1317,15 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
       playerCar.group.rotation.set(-s.car.steerVisual * 0.045, -s.car.angle, playerSlope);
       playerCar.boostFlame.visible = s.car.isBoosting;
       if (s.car.isBoosting) {
+        if (!wasBoosting) {
+          const p = loadProgression();
+          if (isExtraEquipped(p, 'car-obsidian')) soundEngine.playExtraCue('car-obsidian');
+          else if (isExtraEquipped(p, 'trail-aurora')) soundEngine.playExtraCue('trail-aurora');
+          else if (isExtraEquipped(p, 'trail-solar')) soundEngine.playExtraCue('trail-solar');
+        }
         playerCar.boostFlame.scale.setScalar(0.85 + Math.sin(elapsed * 45) * 0.25);
       }
+      wasBoosting = s.car.isBoosting;
       if (playerCar.brakeMat) {
         playerCar.brakeMat.color.setHex(isBrakingInput ? 0xff2e2e : 0x991b1b);
       }
