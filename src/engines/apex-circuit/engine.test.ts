@@ -148,3 +148,56 @@ test('Grand Prix Night pack unlocks at 750 pts, boosts rival speed, and adds 1.2
   assert.equal(nightScore, Math.round(dayScore * 1.25));
 });
 
+test('high drift charge triggers Tier 2 Overdrive boost with longer surge', () => {
+  const s1 = createApexCircuitState();
+  s1.car.driftCharge = 55;
+  s1.car.driftFactor = 0.1;
+  s1.car.onTrack = true;
+  s1.car.vx = Math.cos(s1.car.angle) * 240;
+  s1.car.vy = Math.sin(s1.car.angle) * 240;
+  const ev1 = stepApexCircuit(s1, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev1.driftBoostTier, 1);
+
+  const s2 = createApexCircuitState();
+  s2.car.driftCharge = 92;
+  s2.car.driftFactor = 0.1;
+  s2.car.onTrack = true;
+  s2.car.vx = Math.cos(s2.car.angle) * 240;
+  s2.car.vy = Math.sin(s2.car.angle) * 240;
+  const ev2 = stepApexCircuit(s2, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev2.driftBoostTier, 2);
+  assert.ok(s2.car.driftBoostTimer > s1.car.driftBoostTimer);
+});
+
+test('boost pad applies crisp impulse once per cooldown window', () => {
+  const state = createApexCircuitState();
+  const pad = state.boostPads[0];
+  state.car.x = pad.x;
+  state.car.y = pad.y;
+  state.car.boostEnergy = 40;
+  const ev1 = stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev1.boostPadHit, true);
+  assert.ok(state.padCooldown > 0.3);
+
+  state.car.x = pad.x;
+  state.car.y = pad.y;
+  const ev2 = stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev2.boostPadHit, false);
+});
+
+test('passing a rival emits overtake event with rival name', () => {
+  const state = createApexCircuitState();
+  state.raceStarted = true;
+  state.totalTime = 3.0;
+  state.position = 6;
+  const aheadSeg = 60;
+  state.car.x = TRACK_POINTS[aheadSeg].x;
+  state.car.y = TRACK_POINTS[aheadSeg].y;
+  state.lastSegIndex = aheadSeg;
+  const ev = stepApexCircuit(state, 1 / 60, { ...idleInput, throttle: true });
+  assert.equal(ev.overtake, true);
+  assert.ok(state.position < 6);
+  assert.ok(typeof ev.overtakeRivalName === 'string' && ev.overtakeRivalName.length > 0);
+});
+
+

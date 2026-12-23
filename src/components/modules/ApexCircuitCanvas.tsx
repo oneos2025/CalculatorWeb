@@ -216,8 +216,13 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
   const bestLapRef = useRef<HTMLSpanElement>(null);
   const speedRef = useRef<HTMLSpanElement>(null);
   const boostBarRef = useRef<HTMLDivElement>(null);
+  const driftBarRef = useRef<HTMLDivElement>(null);
+  const driftLabelRef = useRef<HTMLSpanElement>(null);
+  const deltaRef = useRef<HTMLSpanElement>(null);
   const sectorRef = useRef<HTMLSpanElement>(null);
   const raceStatusRef = useRef<HTMLSpanElement>(null);
+  const bannerRef = useRef<HTMLDivElement>(null);
+  const bannerTimerRef = useRef(0);
 
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
@@ -388,6 +393,10 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     scene.add(nightStars);
 
     let cloudMatRef: THREE.SpriteMaterial | null = null;
+    let kerbMatRef: THREE.MeshStandardMaterial | null = null;
+    let playerHeadlightMatRef: THREE.MeshBasicMaterial | null = null;
+    let playerHeadlightPointRef: THREE.PointLight | null = null;
+    const rivalHeadlightMats: THREE.MeshBasicMaterial[] = [];
 
     // Warm crisp afternoon sun + cool vibrant hemisphere sky fill
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x265934, 0.98);
@@ -447,14 +456,29 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
         cloudMatRef.color.setHex(isNight ? 0x2c3f63 : 0xffffff);
         cloudMatRef.opacity = isNight ? 0.24 : 0.8;
       }
-      hemi.color.setHex(isNight ? 0x4f78c4 : 0xdbeafe);
-      hemi.groundColor.setHex(isNight ? 0x0f172a : 0x265934);
-      hemi.intensity = isNight ? 0.34 : 0.98;
-      sun.color.setHex(isNight ? 0x93c5fd : 0xfff4de);
-      sun.intensity = isNight ? 0.42 : 2.3;
-      renderer.toneMappingExposure = isNight ? 0.9 : 0.94;
+      hemi.color.setHex(isNight ? 0x3b5998 : 0xdbeafe);
+      hemi.groundColor.setHex(isNight ? 0x060b18 : 0x265934);
+      hemi.intensity = isNight ? 0.2 : 0.98;
+      sun.color.setHex(isNight ? 0x60a5fa : 0xfff4de);
+      sun.intensity = isNight ? 0.22 : 2.3;
+      renderer.toneMappingExposure = isNight ? 0.8 : 0.94;
       for (const fl of nightFloods) {
-        fl.intensity = isNight ? 1350 : 0;
+        fl.intensity = isNight ? 480 : 0;
+        fl.distance = 128;
+        fl.decay = 1.75;
+      }
+      if (kerbMatRef) {
+        kerbMatRef.emissive.setHex(isNight ? 0xef4444 : 0x000000);
+        kerbMatRef.emissiveIntensity = isNight ? 0.45 : 0;
+      }
+      if (playerHeadlightMatRef) {
+        playerHeadlightMatRef.opacity = isNight ? 0.34 : 0;
+      }
+      if (playerHeadlightPointRef) {
+        playerHeadlightPointRef.intensity = isNight ? 185 : 0;
+      }
+      for (const rhm of rivalHeadlightMats) {
+        rhm.opacity = isNight ? 0.24 : 0;
       }
     };
     applyLightingRef.current = applyPackLighting;
@@ -519,15 +543,20 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     scene.add(apronRibbon);
 
     const kerbTex = createKerbTextures(maxAnisotropy);
+    const kerbMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: kerbTex.map,
+      emissiveMap: kerbTex.map,
+      emissive: trackPackRef.current === 'grand-prix-night' ? 0xef4444 : 0x000000,
+      emissiveIntensity: trackPackRef.current === 'grand-prix-night' ? 0.32 : 0,
+      bumpMap: kerbTex.bumpMap,
+      bumpScale: 0.18,
+      roughness: 0.58,
+    });
+    kerbMatRef = kerbMat;
     const kerbRibbon = new THREE.Mesh(
       buildTrackRibbonGeometry((TRACK_HALF_WIDTH + 11) * S, 0.066, 0.35),
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: kerbTex.map,
-        bumpMap: kerbTex.bumpMap,
-        bumpScale: 0.18,
-        roughness: 0.62,
-      })
+      kerbMat
     );
     kerbRibbon.receiveShadow = true;
     scene.add(kerbRibbon);
@@ -1100,7 +1129,18 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
       );
       halo.rotation.x = Math.PI * 0.5;
       halo.position.y = -0.4;
-      grp.add(core, halo);
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.55, 5.2, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      beacon.position.y = 2.6;
+      grp.add(core, halo, beacon);
       scene.add(grp);
       return grp;
     });
@@ -1115,11 +1155,84 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     skidMesh.count = 0;
     scene.add(skidMesh);
 
-    // Sculpted Player GT Supercar + 5 AI Rival Supercars + Ghost Car + Contact Shadows
+    // Sculpted Player GT Supercar + 5 AI Rival Supercars + Ghost Car + Soft Additive Headlight Beams
     const shadowTex = createContactShadowTexture();
     const shadowGeo = new THREE.PlaneGeometry(9.2, 5.2);
+
+    const beamFadeCanvas = document.createElement('canvas');
+    beamFadeCanvas.width = 128;
+    beamFadeCanvas.height = 128;
+    const bfCtx = beamFadeCanvas.getContext('2d')!;
+    bfCtx.clearRect(0, 0, 128, 128);
+    // Canvas y=128 maps to local -X (car nose after rotateX(-PI/2), rotateY(-PI/2)); y=0 maps to +X (far ahead)
+    for (let y = 0; y < 128; y++) {
+      const t = (127 - y) / 127; // 0 at car nose, 1 at far end
+      const halfWidth = 10 + t * 50; // fans out from narrow emitter to wide road wash
+      const longAlpha = Math.sin(Math.min(1, t / 0.1) * Math.PI * 0.5) * Math.pow(1 - t, 1.85) * 0.85;
+      const rowGrad = bfCtx.createLinearGradient(64 - halfWidth, y, 64 + halfWidth, y);
+      rowGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      rowGrad.addColorStop(0.28, `rgba(255,255,255,${(longAlpha * 0.52).toFixed(4)})`);
+      rowGrad.addColorStop(0.5, `rgba(255,255,255,${longAlpha.toFixed(4)})`);
+      rowGrad.addColorStop(0.72, `rgba(255,255,255,${(longAlpha * 0.52).toFixed(4)})`);
+      rowGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      bfCtx.fillStyle = rowGrad;
+      bfCtx.fillRect(0, y, 128, 1);
+    }
+    const beamFadeTex = new THREE.CanvasTexture(beamFadeCanvas);
+    beamFadeTex.colorSpace = THREE.SRGBColorSpace;
+
+    // Flat ground-projected soft additive headlight fans (apex at nose, fading smoothly into tarmac)
+    const beamGeo = new THREE.PlaneGeometry(10.5, 24);
+    beamGeo.rotateX(-Math.PI * 0.5);
+    beamGeo.rotateY(-Math.PI * 0.5);
+    beamGeo.translate(12, 0, 0);
+
     const playerCar = createFormulaCarGroup({ primaryColor: 0xf8fafc, accentColor: 0xf97316 });
     playerCar.group.rotation.order = 'YZX';
+    const playerBeamMat = new THREE.MeshBasicMaterial({
+      map: beamFadeTex,
+      color: 0xfef3c7,
+      transparent: true,
+      opacity: trackPackRef.current === 'grand-prix-night' ? 0.42 : 0,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    playerHeadlightMatRef = playerBeamMat;
+    const beamL = new THREE.Mesh(beamGeo, playerBeamMat);
+    beamL.position.set(3.8, 0.22, -1.05);
+    const beamR = new THREE.Mesh(beamGeo, playerBeamMat);
+    beamR.position.set(3.8, 0.22, 1.05);
+    playerCar.group.add(beamL, beamR);
+
+    const playerHeadlightPoint = new THREE.PointLight(
+      0xfef3c7,
+      trackPackRef.current === 'grand-prix-night' ? 185 : 0,
+      70,
+      1.45
+    );
+    playerHeadlightPoint.position.set(11, 2.2, 0);
+    playerCar.group.add(playerHeadlightPoint);
+    playerHeadlightPointRef = playerHeadlightPoint;
+
+    // Subtle slipstream wind streaks framing player car when drafting
+    const draftStreaks = new THREE.Group();
+    const streakGeo = new THREE.CylinderGeometry(0.035, 0.035, 7.5, 6);
+    streakGeo.rotateZ(Math.PI * 0.5);
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0x67e8f9,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    for (let st = 0; st < 4; st++) {
+      const sMesh = new THREE.Mesh(streakGeo, streakMat);
+      sMesh.position.set(1.2 - st * 1.4, 0.9 + (st % 2) * 0.7, (st % 2 === 0 ? -1 : 1) * (2.2 + st * 0.35));
+      draftStreaks.add(sMesh);
+    }
+    draftStreaks.visible = false;
+    playerCar.group.add(draftStreaks);
+
     scene.add(playerCar.group);
 
     const carShadow = new THREE.Mesh(
@@ -1134,6 +1247,20 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
     const rivalCarMeshes = stateRef.current.rivals.map((r) => {
       const rig = createFormulaCarGroup({ primaryColor: r.primaryColor, accentColor: r.accentColor });
       rig.group.rotation.order = 'YZX';
+      const rBeamMat = new THREE.MeshBasicMaterial({
+        map: beamFadeTex,
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: trackPackRef.current === 'grand-prix-night' ? 0.28 : 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      rivalHeadlightMats.push(rBeamMat);
+      const rBeam = new THREE.Mesh(beamGeo, rBeamMat);
+      rBeam.scale.set(0.75, 1, 0.75);
+      rBeam.position.set(3.8, 0.2, 0);
+      rig.group.add(rBeam);
       const shad = new THREE.Mesh(
         shadowGeo,
         new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.5, depthWrite: false })
@@ -1251,10 +1378,29 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
           boost: keys.has(' ') || keys.has('shift') || touch.boost || (gp.connected && (gp.a || gp.b)),
         });
 
+        const showBanner = (text: string, colorHex: string, dur = 1.4) => {
+          if (!bannerRef.current) return;
+          bannerRef.current.textContent = text;
+          bannerRef.current.style.color = colorHex;
+          bannerRef.current.style.opacity = '1';
+          bannerRef.current.style.transform = 'translate(-50%, 0px) scale(1.04)';
+          bannerTimerRef.current = dur;
+        };
+
         if ((ev.boostPadHit || ev.nitroCellHit || ev.driftBoost) && padSoundCooldown <= 0) {
           soundEngine.play(ev.driftBoost ? 'dash' : 'pickup');
           triggerGamepadRumble('boost');
           padSoundCooldown = 0.35;
+        }
+        if (ev.driftBoostTier === 2) showBanner('OVERDRIVE II', '#F0ABFC', 1.25);
+        else if (ev.driftBoostTier === 1) showBanner('DRIFT SURGE I', '#38BDF8', 0.95);
+        else if (ev.overtake) {
+          showBanner(
+            ev.overtakeRivalName ? `PASSED ${ev.overtakeRivalName.toUpperCase()} · P${s.position}` : `P${s.position}`,
+            '#FBBF24',
+            1.4
+          );
+          soundEngine.play('pickup');
         }
         if (ev.barrierHit && hitSoundCooldown <= 0) {
           soundEngine.play('hit');
@@ -1268,6 +1414,8 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
         if (ev.lapCompleted && !ev.raceFinished) {
           soundEngine.play('lap');
           triggerGamepadRumble('hit');
+          if (s.lap === s.totalLaps) showBanner('FINAL LAP', '#10B981', 1.8);
+          else showBanner(`LAP ${s.lap} / ${s.totalLaps}`, '#F8FAFC', 1.3);
         }
         if (s.lap >= s.totalLaps && !finalLapMusicBoosted) {
           finalLapMusicBoosted = true;
@@ -1323,9 +1471,26 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
           else if (isExtraEquipped(p, 'trail-aurora')) soundEngine.playExtraCue('trail-aurora');
           else if (isExtraEquipped(p, 'trail-solar')) soundEngine.playExtraCue('trail-solar');
         }
-        playerCar.boostFlame.scale.setScalar(0.85 + Math.sin(elapsed * 45) * 0.25);
+        const fMat = playerCar.boostFlame.material as THREE.MeshBasicMaterial;
+        if (s.car.driftBoostTimer > 0 && s.car.activeDriftBoostTier >= 2) {
+          fMat.color.setHex(0xe879f9);
+        } else if (s.car.driftBoostTimer > 0) {
+          fMat.color.setHex(0x22d3ee);
+        } else {
+          const p = loadProgression();
+          if (isExtraEquipped(p, 'trail-aurora')) fMat.color.setHex(0x22d3ee);
+          else if (isExtraEquipped(p, 'trail-solar')) fMat.color.setHex(0xfb923c);
+          else fMat.color.setHex(0x38bdf8);
+        }
+        playerCar.boostFlame.scale.setScalar((s.car.driftBoostTimer > 0 ? 1.15 : 0.88) + Math.sin(elapsed * 45) * 0.25);
       }
       wasBoosting = s.car.isBoosting;
+      draftStreaks.visible = s.car.isDrafting;
+      if (draftStreaks.visible) {
+        draftStreaks.children.forEach((st, idx) => {
+          st.position.x = 3.5 - (((elapsed * 18 + idx * 1.9) % 7.5));
+        });
+      }
       if (playerCar.brakeMat) {
         playerCar.brakeMat.color.setHex(isBrakingInput ? 0xff2e2e : 0x991b1b);
       }
@@ -1454,7 +1619,8 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
       }
       camera.lookAt(_lookTarget);
 
-      const targetFov = s.car.isBoosting ? 65 : 56;
+      const speedFrac = Math.min(1, s.car.speed / 500);
+      const targetFov = s.car.isBoosting ? 67 : 55 + speedFrac * 6.5;
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 6, dt);
       camera.updateProjectionMatrix();
 
@@ -1464,6 +1630,14 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
 
       studio.render(camera);
 
+      // Smooth fade for floating race event banner
+      if (bannerTimerRef.current > 0 && bannerRef.current) {
+        bannerTimerRef.current = Math.max(0, bannerTimerRef.current - dt);
+        const bf = Math.min(1, bannerTimerRef.current / 0.55);
+        bannerRef.current.style.opacity = bf.toFixed(2);
+        bannerRef.current.style.transform = `translate(-50%, ${((1 - bf) * -10).toFixed(1)}px) scale(${(0.96 + bf * 0.06).toFixed(2)})`;
+      }
+
       // Update lightweight DOM HUD & Smooth Circuit Map
       if (posRef.current) posRef.current.textContent = `P${s.position}/${s.totalRacers}`;
       if (lapRef.current) lapRef.current.textContent = `${s.lap} / ${s.totalLaps}`;
@@ -1471,11 +1645,31 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
       if (bestLapRef.current) bestLapRef.current.textContent = s.bestLapTime ? formatRaceTime(s.bestLapTime) : '--';
       if (speedRef.current) speedRef.current.textContent = `${Math.round(s.car.speed * 0.56)} km/h`;
       if (boostBarRef.current) boostBarRef.current.style.transform = `scaleX(${(s.car.boostEnergy / 100).toFixed(3)})`;
+      if (driftBarRef.current) {
+        driftBarRef.current.style.transform = `scaleX(${(s.car.driftCharge / 100).toFixed(3)})`;
+        driftBarRef.current.style.backgroundColor =
+          s.car.driftTier >= 2 ? '#e879f9' : s.car.driftTier === 1 ? '#38bdf8' : '#f59e0b';
+      }
+      if (driftLabelRef.current) {
+        driftLabelRef.current.textContent =
+          s.car.driftTier >= 2 ? 'II' : s.car.driftTier === 1 ? 'I' : '';
+      }
+      if (deltaRef.current) {
+        if (s.lastSectorDelta !== null) {
+          const sign = s.lastSectorDelta <= 0 ? '' : '+';
+          deltaRef.current.textContent = `${sign}${s.lastSectorDelta.toFixed(2)}s`;
+          deltaRef.current.style.color = s.lastSectorDelta <= 0 ? '#34d399' : '#fb7185';
+        } else {
+          deltaRef.current.textContent = '';
+        }
+      }
       if (sectorRef.current) sectorRef.current.textContent = `S${Math.min(3, s.nextCheckpoint + 1)}/3`;
       if (raceStatusRef.current) {
-        if (s.car.driftBoostTimer > 0) raceStatusRef.current.textContent = 'DRIFT SURGE';
+        if (s.car.driftBoostTimer > 0 && s.car.activeDriftBoostTier >= 2) raceStatusRef.current.textContent = 'OVERDRIVE';
+        else if (s.car.driftBoostTimer > 0) raceStatusRef.current.textContent = 'DRIFT SURGE';
         else if (s.car.isDrafting) raceStatusRef.current.textContent = 'SLIPSTREAM';
-        else if (s.car.driftCharge >= 42) raceStatusRef.current.textContent = 'TURBO READY';
+        else if (s.car.driftTier >= 2) raceStatusRef.current.textContent = 'TIER II READY';
+        else if (s.car.driftTier === 1) raceStatusRef.current.textContent = 'TIER I READY';
         else raceStatusRef.current.textContent = '';
       }
 
@@ -1490,6 +1684,7 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
+      beamFadeTex.dispose();
       shadowTex.dispose();
       studio.dispose();
     };
@@ -1540,12 +1735,19 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <span className="text-[10px] uppercase tracking-wider text-slate-400 whitespace-nowrap">Nitro</span>
-              <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[80px]">
+              <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden min-w-[68px]">
                 <div ref={boostBarRef} className="h-full bg-sky-400 origin-left" style={{ transform: 'scaleX(1)' }} />
               </div>
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 whitespace-nowrap">
+                Drift <span ref={driftLabelRef} className="text-fuchsia-300 font-bold" />
+              </span>
+              <div className="w-14 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div ref={driftBarRef} className="h-full bg-amber-400 origin-left" style={{ transform: 'scaleX(0)' }} />
+              </div>
               <span ref={raceStatusRef} className="font-mono text-[10px] font-bold text-cyan-300 tabular-nums" />
+              <span ref={deltaRef} className="font-mono text-[10px] font-bold tabular-nums" />
               <span ref={sectorRef} className="font-mono text-[11px] font-semibold text-slate-300 tabular-nums">
                 S1/3
               </span>
@@ -1586,6 +1788,12 @@ export function ApexCircuitCanvas({ phase, runId, touchControls: showTouch, onSe
               </button>
             </div>
           </div>
+
+          {/* Floating Race Event Banner */}
+          <div
+            ref={bannerRef}
+            className="absolute top-24 sm:top-20 left-1/2 -translate-x-1/2 font-mono text-sm sm:text-lg font-black tracking-widest uppercase drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)] opacity-0"
+          />
 
           {/* Smooth Broadcast Circuit Map */}
           <div

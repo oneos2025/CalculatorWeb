@@ -86,14 +86,20 @@ interface PlatformSlot {
   body: THREE.Mesh;
   cornice: THREE.Mesh;
   trim: THREE.Mesh;
+  windowGroup: THREE.Group;
   lampGroup: THREE.Group;
   chimneyGroup: THREE.Group;
+  chimneyIntact: THREE.Group;
+  chimneyRubble: THREE.Group;
+  smokeGroup: THREE.Group;
+  updraftGroup: THREE.Group;
 }
 
 interface EmberSlot {
   group: THREE.Group;
   core: THREE.Mesh;
   ring: THREE.Mesh;
+  outerRing: THREE.Mesh;
 }
 
 export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSessionEnd }: CinderLeapCanvasProps) {
@@ -103,6 +109,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
   const distRef = useRef<HTMLSpanElement>(null);
   const comboRef = useRef<HTMLSpanElement>(null);
   const dashStateRef = useRef<HTMLSpanElement>(null);
+  const calloutRef = useRef<HTMLDivElement>(null);
+  const calloutTimerRef = useRef(0);
   const [hearts, setHearts] = useState(3);
   const [studioXp, setStudioXp] = useState(() => loadProgression().xp);
   const [packId, setPackId] = useState<'default' | 'master'>('default');
@@ -125,6 +133,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
   const jumpJustPressedRef = useRef(false);
   const jumpJustReleasedRef = useRef(false);
   const dashJustPressedRef = useRef(false);
+  const fastFallHeldRef = useRef(false);
   const lastHeartsRef = useRef(3);
   const reportedRef = useRef(false);
 
@@ -137,6 +146,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     jumpJustPressedRef.current = false;
     jumpJustReleasedRef.current = false;
     dashJustPressedRef.current = false;
+    fastFallHeldRef.current = false;
+    calloutTimerRef.current = 0;
   }, [runId]);
 
   useEffect(() => {
@@ -191,16 +202,16 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     rimLight.position.set(-18, 10, -14);
     scene.add(rimLight);
 
-    // Atmospheric twilight sky dome + crescent moon + distant city mountains
+    // Atmospheric twilight / caldera sky dome — single iconic celestial body per pack
     const skyDome = createSkyGradientDome(
-      isMaster ? '#12050d' : '#0c1022',
-      isMaster ? '#5c141d' : '#261e40',
-      isMaster ? '#ea580c' : '#7c342e',
+      isMaster ? '#12050d' : '#070b1c',
+      isMaster ? '#4c111d' : '#1a234d',
+      isMaster ? '#c2410c' : '#3c3a75',
       {
-        sunDir: [0.5, 0.16, -0.84],
-        sunColor: isMaster ? 0xfef08a : 0xfb923c,
-        cloudDensity: isMaster ? 0.5 : 0.62,
-        starDensity: isMaster ? 0.68 : 0.45,
+        sunDir: isMaster ? [0.5, 0.18, -0.84] : [0, -1, 0],
+        sunColor: isMaster ? 0xfef08a : 0x7dd3fc,
+        cloudDensity: isMaster ? 0.5 : 0.42,
+        starDensity: isMaster ? 0.68 : 0.72,
         radius: 210,
       }
     );
@@ -211,9 +222,9 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       outerRadius: 155,
       height: 28,
       seed: 4.1,
-      baseColor: 0x161b2c,
-      midColor: 0x262942,
-      peakColor: 0x563948,
+      baseColor: isMaster ? 0x260d14 : 0x10172a,
+      midColor: isMaster ? 0x451a1c : 0x1e2947,
+      peakColor: isMaster ? 0x9a3412 : 0x3b4973,
       snowLine: 0.9,
     });
     distantPeaks.position.y = -18;
@@ -225,31 +236,60 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     moonShape.absarc(0.95, 0.35, 2.15, -Math.PI * 0.42, Math.PI * 0.42, false);
     const moonMesh = new THREE.Mesh(
       new THREE.ShapeGeometry(moonShape, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfde68a, fog: false, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: 0xfef3c7, fog: false, side: THREE.DoubleSide })
     );
-    moonMesh.position.set(17.5, 12.2, -52);
+    moonMesh.position.set(18.5, 11.8, -52);
+    moonMesh.visible = !isMaster;
     skyGroup.add(moonMesh);
     scene.add(skyGroup);
+
+    // Soft Vertical-Gradient Mist Sheet behind towers (zero hard rectangular horizon edge!)
+    const mistCanvas = document.createElement('canvas');
+    mistCanvas.width = 16;
+    mistCanvas.height = 128;
+    const mCtx = mistCanvas.getContext('2d')!;
+    const mGrad = mCtx.createLinearGradient(0, 0, 0, 128);
+    mGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    mGrad.addColorStop(0.48, isMaster ? 'rgba(234,88,12,0.22)' : 'rgba(67,56,202,0.16)');
+    mGrad.addColorStop(1, isMaster ? 'rgba(194,65,12,0.58)' : 'rgba(30,27,75,0.55)');
+    mCtx.fillStyle = mGrad;
+    mCtx.fillRect(0, 0, 16, 128);
+    const mistTex = new THREE.CanvasTexture(mistCanvas);
+    mistTex.colorSpace = THREE.SRGBColorSpace;
+    const abyssMat = new THREE.MeshBasicMaterial({
+      map: mistTex,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      fog: false,
+    });
+    const abyssPlane = new THREE.Mesh(new THREE.PlaneGeometry(180, 26), abyssMat);
+    abyssPlane.position.set(0, -6.5, -15.5);
+    scene.add(abyssPlane);
 
     // PBR Stone & Brick textures
     const gothicStonePbr = createStoneMasonryTextures(maxAnisotropy, 3, 2, [58, 66, 84]);
     const slateRoofPbr = createStoneMasonryTextures(maxAnisotropy, 4, 2, [74, 82, 98]);
     const brickPbr = createStoneMasonryTextures(maxAnisotropy, 2, 2, [148, 56, 48]);
 
-    // Parallax Gothic Spire Towers (atmospheric midnight slate with warm recessed bays)
+    // Parallax Gothic Spire Towers (atmospheric midnight slate / volcanic basalt with warm recessed bays)
     const towerMat = new THREE.MeshStandardMaterial({
       map: gothicStonePbr.map,
       normalMap: gothicStonePbr.normalMap,
       roughnessMap: gothicStonePbr.roughnessMap,
-      color: 0x262f49,
+      color: isMaster ? 0x3b1f27 : 0x262f49,
       roughness: 0.88,
       metalness: 0.08,
     });
-    const spireMat = new THREE.MeshStandardMaterial({ color: 0x2b3654, roughness: 0.72, metalness: 0.18 });
+    const spireMat = new THREE.MeshStandardMaterial({
+      color: isMaster ? 0x451a24 : 0x2b3654,
+      roughness: 0.72,
+      metalness: 0.18,
+    });
     const winMat = new THREE.MeshStandardMaterial({
-      color: 0xfde68a,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.82,
+      color: isMaster ? 0xfdba74 : 0xfde68a,
+      emissive: isMaster ? 0xea580c : 0xd97706,
+      emissiveIntensity: isMaster ? 1.15 : 0.82,
     });
     const winArchGeo = new THREE.CapsuleGeometry(0.18, 0.62, 4, 8);
     const towers: { group: THREE.Group; baseIdx: number }[] = [];
@@ -285,41 +325,43 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       towers.push({ group: tg, baseIdx: i });
     }
 
-    // Rooftop Platform Pool with stone masonry normal+roughness maps
+    // Rooftop Platform Pool with crisp gothic stone masonry + real 3D warm arched windows
     const facadeTex = createFacadeTexture(maxAnisotropy);
     facadeTex.repeat.set(3, 1);
     const buildingMat = new THREE.MeshStandardMaterial({
       map: gothicStonePbr.map,
       normalMap: gothicStonePbr.normalMap,
       roughnessMap: gothicStonePbr.roughnessMap,
-      color: 0x434f68,
-      roughness: 0.88,
-      metalness: 0.04,
-      envMapIntensity: 0.22,
+      color: isMaster ? 0x5c2f32 : 0x3f4c66,
+      roughness: 0.86,
+      metalness: 0.06,
+      envMapIntensity: 0.24,
     });
     const corniceMat = new THREE.MeshStandardMaterial({
       map: slateRoofPbr.map,
       normalMap: slateRoofPbr.normalMap,
       roughnessMap: slateRoofPbr.roughnessMap,
-      color: 0x475569,
-      roughness: 0.92,
-      metalness: 0.04,
-      envMapIntensity: 0.18,
+      color: isMaster ? 0x6b312a : 0x526178,
+      roughness: 0.88,
+      metalness: 0.05,
+      envMapIntensity: 0.2,
     });
     const trimMat = new THREE.MeshStandardMaterial({
       map: slateRoofPbr.map,
       normalMap: slateRoofPbr.normalMap,
       roughnessMap: slateRoofPbr.roughnessMap,
-      color: 0x334155,
-      roughness: 0.96,
-      metalness: 0.02,
-      envMapIntensity: 0.12,
+      color: isMaster ? 0x9a3412 : 0x3b485e,
+      roughness: 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.14,
     });
+    const roofWinFrameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 });
+    const roofWinGlowMat = new THREE.MeshBasicMaterial({ color: isMaster ? 0xfb923c : 0xfde68a });
     const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.74 });
     const bulbMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 1.5,
+      emissive: isMaster ? 0xf97316 : 0xfbbf24,
+      emissiveIntensity: 1.65,
     });
     const chimneyBrickMat = new THREE.MeshStandardMaterial({
       map: brickPbr.map,
@@ -331,14 +373,37 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     const chimneyRimMat = new THREE.MeshStandardMaterial({
       color: 0xf97316,
       emissive: 0x9a3412,
-      emissiveIntensity: 0.65,
-      roughness: 0.38,
+      emissiveIntensity: 0.8,
+      roughness: 0.35,
+    });
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: isMaster ? 0x7c2d12 : 0x94a3b8,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const updraftRimMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.35,
+      roughness: 0.24,
+      metalness: 0.6,
+    });
+    const updraftWaveMat = new THREE.MeshBasicMaterial({
+      color: 0x7dd3fc,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
     });
 
     const unitBevel = createBeveledBox(1, 1, 1, 0.032, 2);
     const chimneyStackGeo = createBeveledBox(1.22, 1.72, 1.22, 0.08, 2);
     const chimneyCrownGeo = createBeveledBox(1.42, 0.26, 1.42, 0.06, 2);
     const chimneyPotGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.46, 12);
+    const rubbleGeo = createBeveledBox(0.45, 0.36, 0.48, 0.06, 1);
+    const smokePuffGeo = new THREE.SphereGeometry(0.32, 8, 6);
+    const roofWinFrameGeo = new THREE.BoxGeometry(0.82, 1.35, 0.14);
+    const roofWinGlowGeo = new THREE.CapsuleGeometry(0.24, 0.68, 4, 8);
     const platformSlots: PlatformSlot[] = [];
 
     for (let i = 0; i < MAX_PLATFORMS; i++) {
@@ -350,6 +415,18 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       cornice.castShadow = true;
       const trim = new THREE.Mesh(unitBevel, trimMat);
 
+      const windowGroup = new THREE.Group();
+      for (let wi = 0; wi < 12; wi++) {
+        const wCell = new THREE.Group();
+        const frame = new THREE.Mesh(roofWinFrameGeo, roofWinFrameMat);
+        const pane = new THREE.Mesh(roofWinGlowGeo, roofWinGlowMat);
+        pane.position.z = 0.06;
+        pane.scale.z = 0.22;
+        wCell.add(frame, pane);
+        wCell.visible = false;
+        windowGroup.add(wCell);
+      }
+
       const lampGroup = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.5, 10), ironMat);
       post.position.y = 1.25;
@@ -360,6 +437,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       lampGroup.add(post, cap, bulb);
 
       const chimneyGroup = new THREE.Group();
+      const chimneyIntact = new THREE.Group();
       const stack = new THREE.Mesh(chimneyStackGeo, chimneyBrickMat);
       stack.position.y = 0.86;
       stack.castShadow = true;
@@ -369,35 +447,88 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       potL.position.set(-0.28, 2.08, 0);
       const potR = new THREE.Mesh(chimneyPotGeo, chimneyBrickMat);
       potR.position.set(0.28, 2.08, 0);
-      chimneyGroup.add(stack, crown, potL, potR);
+      chimneyIntact.add(stack, crown, potL, potR);
 
-      group.add(body, cornice, trim, lampGroup, chimneyGroup);
+      const smokeGroup = new THREE.Group();
+      for (let sp = 0; sp < 3; sp++) {
+        const puff = new THREE.Mesh(smokePuffGeo, smokeMat);
+        puff.position.set(sp * 0.18, 2.4 + sp * 0.65, 0);
+        smokeGroup.add(puff);
+      }
+      chimneyIntact.add(smokeGroup);
+
+      const chimneyRubble = new THREE.Group();
+      for (let rb = 0; rb < 4; rb++) {
+        const chunk = new THREE.Mesh(rubbleGeo, chimneyBrickMat);
+        chunk.position.set((rb - 1.5) * 0.36, 0.16 + (rb % 2) * 0.1, (rb % 2 === 0 ? -1 : 1) * 0.22);
+        chunk.rotation.set(rb * 0.4, rb * 0.9, rb * 0.3);
+        chimneyRubble.add(chunk);
+      }
+      chimneyRubble.visible = false;
+      chimneyGroup.add(chimneyIntact, chimneyRubble);
+
+      const updraftGroup = new THREE.Group();
+      const ventBase = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.32, 0.22, 18), ironMat);
+      ventBase.position.y = 0.11;
+      const ventGlow = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.11, 8, 20), updraftRimMat);
+      ventGlow.rotation.x = Math.PI * 0.5;
+      ventGlow.position.y = 0.22;
+      const windRingA = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 20), updraftWaveMat);
+      windRingA.rotation.x = Math.PI * 0.5;
+      const windRingB = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.04, 8, 20), updraftWaveMat);
+      windRingB.rotation.x = Math.PI * 0.5;
+      updraftGroup.add(ventBase, ventGlow, windRingA, windRingB);
+      updraftGroup.visible = false;
+
+      group.add(body, cornice, trim, windowGroup, lampGroup, chimneyGroup, updraftGroup);
       group.visible = false;
       scene.add(group);
-      platformSlots.push({ group, body, cornice, trim, lampGroup, chimneyGroup });
+      platformSlots.push({
+        group,
+        body,
+        cornice,
+        trim,
+        windowGroup,
+        lampGroup,
+        chimneyGroup,
+        chimneyIntact,
+        chimneyRubble,
+        smokeGroup,
+        updraftGroup,
+      });
     }
 
-    // Lantern Ember Pool
+    // Lantern & Golden Phoenix Ember Pool
     const emberMat = new THREE.MeshPhysicalMaterial({
       color: 0xfb923c,
       emissive: 0xea580c,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.95,
       roughness: 0.2,
       clearcoat: 0.8,
     });
+    const phoenixMat = new THREE.MeshPhysicalMaterial({
+      color: 0xfef08a,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.45,
+      roughness: 0.12,
+      clearcoat: 1.0,
+    });
     const emberCoreGeo = new THREE.OctahedronGeometry(0.42, 0);
     const emberRingGeo = new THREE.TorusGeometry(0.62, 0.055, 8, 20);
-    const emberRingMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.72 });
+    const emberRingMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.78 });
+    const phoenixRingMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.9 });
 
     const emberSlots: EmberSlot[] = [];
     for (let i = 0; i < MAX_EMBERS; i++) {
       const group = new THREE.Group();
       const core = new THREE.Mesh(emberCoreGeo, emberMat);
       const ring = new THREE.Mesh(emberRingGeo, emberRingMat);
-      group.add(core, ring);
+      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.04, 8, 24), phoenixRingMat);
+      outerRing.visible = false;
+      group.add(core, ring, outerRing);
       group.visible = false;
       scene.add(group);
-      emberSlots.push({ group, core, ring });
+      emberSlots.push({ group, core, ring, outerRing });
     }
 
     // Sculpted Billowing Hooded Courier Model (Lathe cloak, curved scarf ribbons, lantern)
@@ -445,6 +576,20 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     const beltLantern = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), eyeMat);
     beltLantern.position.set(0.32, 0.88, 0.26);
     courierScaleGroup.add(beltLantern);
+
+    // Warm dynamic lantern light illuminating nearby rooftops, chimneys & embers
+    const courierLight = new THREE.PointLight(isMaster ? 0xfb923c : 0xfbbf24, isMaster ? 26 : 18, 12, 1.6);
+    courierLight.position.set(0.55, 1.05, 0.8);
+    courierRoot.add(courierLight);
+
+    // Diegetic Air-Dash Ready Halo orbiting courier waist/shoulders
+    const dashHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.76, 0.036, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.75 })
+    );
+    dashHalo.rotation.x = Math.PI * 0.5;
+    dashHalo.position.y = 0.92;
+    courierRoot.add(dashHalo);
 
     const leftLegPivot = new THREE.Group();
     leftLegPivot.position.set(0, 0.45, -0.15);
@@ -513,10 +658,10 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
     const moteMat = new THREE.PointsMaterial({
-      color: 0xfb923c,
-      size: 0.16,
+      color: isMaster ? 0xf97316 : 0xfb923c,
+      size: isMaster ? 0.22 : 0.16,
       transparent: true,
-      opacity: 0.65,
+      opacity: isMaster ? 0.82 : 0.65,
       depthWrite: false,
     });
     const ambientMotes = new THREE.Points(moteGeo, moteMat);
@@ -539,6 +684,9 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       } else if (k === 'shift' || k === 'k' || k === 'x') {
         e.preventDefault();
         dashJustPressedRef.current = true;
+      } else if (k === 's' || k === 'arrowdown') {
+        e.preventDefault();
+        fastFallHeldRef.current = true;
       }
     };
 
@@ -547,6 +695,8 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       if (k === ' ' || k === 'w' || k === 'arrowup') {
         if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
         jumpHeldRef.current = false;
+      } else if (k === 's' || k === 'arrowdown') {
+        fastFallHeldRef.current = false;
       }
     };
 
@@ -565,6 +715,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       jumpJustPressedRef.current = false;
       jumpJustReleasedRef.current = false;
       dashJustPressedRef.current = false;
+      fastFallHeldRef.current = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -589,6 +740,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
           jumpJustPressed: jumpJustPressedRef.current,
           jumpJustReleased: jumpJustReleasedRef.current,
           dashJustPressed: dashJustPressedRef.current,
+          fastFallHeld: fastFallHeldRef.current,
         });
         jumpJustPressedRef.current = false;
         jumpJustReleasedRef.current = false;
@@ -597,8 +749,18 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
         if (ev.jumped) soundEngine.play('jump');
         if (ev.landed) soundEngine.play('land');
         if (ev.dashed) soundEngine.play('dash');
-        if (ev.emberCollected) soundEngine.play('pickup');
+        if (ev.chimneyShattered) soundEngine.play('hit');
+        if (ev.updraftTriggered) soundEngine.play('jump');
+        if (ev.phoenixCollected || ev.emberCollected) soundEngine.play('pickup');
         if (ev.hurt) soundEngine.play('hurt');
+
+        if (ev.calloutText && calloutRef.current) {
+          calloutRef.current.textContent = ev.calloutText;
+          calloutRef.current.style.color = ev.calloutColor ?? '#FBBF24';
+          calloutRef.current.style.opacity = '1';
+          calloutRef.current.style.transform = 'translate(-50%, 0px) scale(1.06)';
+          calloutTimerRef.current = 0.85;
+        }
 
         if (s.hearts !== lastHeartsRef.current) {
           lastHeartsRef.current = s.hearts;
@@ -612,15 +774,22 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
             onSessionEndRef.current({
               score: finalScore,
               won: s.distance >= 400,
-              summaryLabel: `${isMaster ? 'Obsidian Caldera · ' : ''}${Math.round(s.distance)}m Traversed · ${s.embersCount} Embers Collected`,
+              summaryLabel: `${isMaster ? 'Obsidian Caldera · ' : ''}${Math.round(s.distance)}m · ${s.embersCount} Embers · ${s.chimneysShattered} Shattered`,
               metrics: [
                 { label: 'Score', value: finalScore.toLocaleString() },
                 { label: 'Distance', value: `${Math.round(s.distance)}m` },
-                { label: 'Embers', value: String(s.embersCount) },
+                { label: 'Shattered', value: String(s.chimneysShattered) },
               ],
             });
           }, 420);
         }
+      }
+
+      if (calloutTimerRef.current > 0 && calloutRef.current) {
+        calloutTimerRef.current = Math.max(0, calloutTimerRef.current - dt);
+        const f = Math.min(1, calloutTimerRef.current / 0.85);
+        calloutRef.current.style.opacity = f.toFixed(2);
+        calloutRef.current.style.transform = `translate(-50%, ${((1 - f) * -22).toFixed(1)}px) scale(${(0.95 + f * 0.1).toFixed(2)})`;
       }
 
       if (scoreRef.current) scoreRef.current.textContent = Math.round(s.score).toLocaleString();
@@ -667,6 +836,25 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
         slot.trim.scale.set(w + 0.4, 0.14, 5.8);
         slot.trim.position.set(0, -0.05, 0);
 
+        // Place glowing 3D arched facade windows evenly along front face
+        const cols = Math.min(6, Math.max(1, Math.floor((w - 2.6) / 3.8)));
+        const rows = h > 6 ? 2 : 1;
+        let wIdx = 0;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const cell = slot.windowGroup.children[wIdx++];
+            if (!cell) break;
+            const visibleWin = ((pf.id + r * 3 + c) % 4) !== 0;
+            cell.visible = visibleWin;
+            const fx = -w * 0.5 + ((c + 0.5) / cols) * w;
+            const fy = -2.2 - r * 2.6;
+            cell.position.set(fx, fy, 2.66);
+          }
+        }
+        for (let k = wIdx; k < slot.windowGroup.children.length; k++) {
+          slot.windowGroup.children[k].visible = false;
+        }
+
         if (pf.width > 300) {
           slot.lampGroup.visible = true;
           slot.lampGroup.position.set(-w * 0.5 + 1.7, 0, -1.6);
@@ -677,24 +865,56 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
         if (pf.hasChimney && pf.chimneyX !== undefined) {
           slot.chimneyGroup.visible = true;
           slot.chimneyGroup.position.set((pf.chimneyX - (pf.x + pf.width * 0.5)) * S, 0, 0);
+          slot.chimneyIntact.visible = !pf.chimneyBroken;
+          slot.chimneyRubble.visible = Boolean(pf.chimneyBroken);
+          if (!pf.chimneyBroken) {
+            slot.smokeGroup.children.forEach((child, spIdx) => {
+              const t = (s.elapsed * 0.9 + spIdx * 0.33 + i * 0.17) % 1;
+              child.position.set(-t * 1.15, 2.3 + t * 2.2, 0);
+              child.scale.setScalar(0.65 + t * 1.15);
+            });
+          }
         } else {
           slot.chimneyGroup.visible = false;
         }
+
+        if (pf.hasUpdraft && pf.updraftX !== undefined) {
+          slot.updraftGroup.visible = true;
+          slot.updraftGroup.position.set((pf.updraftX - (pf.x + pf.width * 0.5)) * S, 0, 0);
+          const wA = slot.updraftGroup.children[2];
+          const wB = slot.updraftGroup.children[3];
+          const tA = (s.elapsed * 1.8 + i * 0.25) % 1;
+          const tB = (s.elapsed * 1.8 + i * 0.25 + 0.5) % 1;
+          wA.position.y = 0.3 + tA * 2.4;
+          wA.scale.setScalar(0.8 + tA * 0.55);
+          wB.position.y = 0.3 + tB * 2.4;
+          wB.scale.setScalar(0.8 + tB * 0.55);
+        } else {
+          slot.updraftGroup.visible = false;
+        }
       }
 
-      // Sync Embers
+      // Sync Embers (Lantern & Golden Phoenix)
       let emIdx = 0;
       for (let i = 0; i < s.embers.length && emIdx < MAX_EMBERS; i++) {
         const em = s.embers[i];
         if (em.collected) continue;
+        const isPhoenix = em.kind === 'phoenix';
         const slot = emberSlots[emIdx++];
         slot.group.visible = true;
-        const bob = Math.sin(s.elapsed * 5 + em.bobOffset) * 0.22;
+        const bob = Math.sin(s.elapsed * (isPhoenix ? 6 : 5) + em.bobOffset) * (isPhoenix ? 0.28 : 0.22);
         slot.group.position.set(toWorldX(em.x), toWorldY(em.y) + bob, 0);
-        slot.core.rotation.y = s.elapsed * 2.4 + em.bobOffset;
+        slot.core.material = isPhoenix ? phoenixMat : emberMat;
+        slot.core.scale.setScalar(isPhoenix ? 1.28 : 1.0);
+        slot.core.rotation.y = s.elapsed * (isPhoenix ? 3.4 : 2.4) + em.bobOffset;
         slot.core.rotation.x = Math.sin(s.elapsed * 1.8) * 0.35;
         slot.ring.rotation.y = -s.elapsed * 1.6;
         slot.ring.rotation.x = Math.PI * 0.25;
+        slot.outerRing.visible = isPhoenix;
+        if (isPhoenix) {
+          slot.outerRing.rotation.x = s.elapsed * 2.1;
+          slot.outerRing.rotation.y = s.elapsed * 1.4;
+        }
       }
       for (let i = emIdx; i < MAX_EMBERS; i++) {
         emberSlots[i].group.visible = false;
@@ -709,6 +929,13 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       const runBob = pl.grounded ? Math.abs(Math.sin(pl.gaitPhase)) * 0.12 : 0;
       courierRoot.position.set(footWorldX, footWorldY + runBob, 0);
       courierScaleGroup.scale.set(pl.scaleX, pl.scaleY, 1);
+      courierScaleGroup.rotation.z = pl.dashTimer > 0 ? -0.34 : pl.isFastFalling ? -0.18 : 0;
+
+      dashHalo.visible = pl.canAirDash && !pl.grounded;
+      if (dashHalo.visible) {
+        const pulse = 0.94 + Math.sin(s.elapsed * 12) * 0.08;
+        dashHalo.scale.setScalar(pulse);
+      }
 
       const stride = pl.grounded ? Math.sin(pl.gaitPhase) * 0.65 : 0.45;
       leftLegPivot.rotation.z = -stride;
@@ -759,7 +986,11 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       sparkMesh.instanceMatrix.needsUpdate = true;
       if (sparkMesh.instanceColor) sparkMesh.instanceColor.needsUpdate = true;
 
-      // Subtle camera lead & trauma shake
+      // Subtle camera lead, dash FOV surge & trauma shake
+      const targetFov = pl.dashTimer > 0 ? 46.5 : 42;
+      camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 9, dt);
+      camera.updateProjectionMatrix();
+
       const shake = s.trauma > 0 ? s.trauma * s.trauma * 0.45 : 0;
       camera.position.set(
         -2.5 + (Math.random() - 0.5) * shake,
@@ -768,12 +999,15 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       );
       camera.lookAt(1.5, 0.5 + footWorldY * 0.15, 0);
 
+      abyssMat.opacity = (isMaster ? 0.3 : 0.22) + Math.sin(s.elapsed * 1.9) * 0.05;
+
       // Gently drift twilight embers across screen
       const mArr = moteGeo.attributes.position.array as Float32Array;
       for (let i = 0; i < moteCount; i++) {
-        mArr[i * 3] -= (1.1 + (i % 4) * 0.35) * dt;
-        mArr[i * 3 + 1] += Math.sin(s.elapsed * 1.4 + i) * 0.35 * dt;
+        mArr[i * 3] -= (1.1 + (i % 4) * 0.35) * dt * (pl.dashTimer > 0 ? 2.4 : 1);
+        mArr[i * 3 + 1] += Math.sin(s.elapsed * 1.4 + i) * 0.35 * dt + (isMaster ? 0.45 * dt : 0);
         if (mArr[i * 3] < -22) mArr[i * 3] = 22;
+        if (mArr[i * 3 + 1] > 12) mArr[i * 3 + 1] = -8;
       }
       moteGeo.attributes.position.needsUpdate = true;
 
@@ -792,6 +1026,7 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
       window.removeEventListener('blur', clearInputs);
       document.removeEventListener('visibilitychange', clearInputs);
       facadeTex.dispose();
+      mistTex.dispose();
       shadowTex.dispose();
       moteGeo.dispose();
       moteMat.dispose();
@@ -853,7 +1088,13 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
             </div>
           </div>
 
-          <div className="absolute top-[7.5rem] left-3 sm:top-[5.4rem] sm:left-4 z-10">
+          {/* Floating Diegetic Event Callout */}
+          <div
+            ref={calloutRef}
+            className="absolute top-24 left-1/2 -translate-x-1/2 font-mono text-sm sm:text-base font-black tracking-widest uppercase drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] opacity-0 transition-none"
+          />
+
+          <div className="absolute top-[7.5rem] left-3 sm:top-[5.4rem] sm:left-4 z-10 flex items-center gap-2">
             <StagePackBar
               defaultLabel="Twilight Ridge"
               masterLabel="Obsidian Caldera"
@@ -863,32 +1104,55 @@ export function CinderLeapCanvas({ phase, runId, touchControls: showTouch, onSes
               masterAccentClass="bg-orange-400 text-[#0A0D13]"
               onSelect={setPackId}
             />
+            <span className="hidden md:inline-block rounded bg-[#141925]/85 border border-white/10 px-2 py-1 font-mono text-[10px] text-slate-300">
+              Space Jump · Shift Dash · S Slam
+            </span>
           </div>
 
           {showTouch && phase === 'active' && (
             <div data-testid="cinder-touch-controls" className="absolute inset-x-0 bottom-0 p-4 flex items-end justify-between pointer-events-none">
-              <button
-                type="button"
-                aria-label="Jump"
-                onPointerDown={(e) => {
-                  e.stopPropagation();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  jumpJustPressedRef.current = true;
-                  jumpHeldRef.current = true;
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
-                  jumpHeldRef.current = false;
-                }}
-                onPointerCancel={() => {
-                  if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
-                  jumpHeldRef.current = false;
-                }}
-                className="pointer-events-auto h-16 px-7 rounded-2xl bg-[#141925]/92 active:bg-slate-200 active:text-[#0A0D13] border border-white/25 text-white font-mono text-sm font-bold touch-none select-none shadow-lg"
-              >
-                JUMP
-              </button>
+              <div className="flex items-end gap-2.5 pointer-events-auto">
+                <button
+                  type="button"
+                  aria-label="Jump"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    jumpJustPressedRef.current = true;
+                    jumpHeldRef.current = true;
+                  }}
+                  onPointerUp={(e) => {
+                    e.stopPropagation();
+                    if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+                    jumpHeldRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    if (jumpHeldRef.current) jumpJustReleasedRef.current = true;
+                    jumpHeldRef.current = false;
+                  }}
+                  className="h-16 px-7 rounded-2xl bg-[#141925]/92 active:bg-slate-200 active:text-[#0A0D13] border border-white/25 text-white font-mono text-sm font-bold touch-none select-none shadow-lg"
+                >
+                  JUMP
+                </button>
+                <button
+                  type="button"
+                  aria-label="Fast Fall"
+                  onPointerDown={(e) => {
+                    e.stopPropagation();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    fastFallHeldRef.current = true;
+                  }}
+                  onPointerUp={() => {
+                    fastFallHeldRef.current = false;
+                  }}
+                  onPointerCancel={() => {
+                    fastFallHeldRef.current = false;
+                  }}
+                  className="h-14 px-4 rounded-2xl bg-[#141925]/92 active:bg-sky-400 active:text-[#0A0D13] border border-sky-400/40 text-sky-300 font-mono text-xs font-bold touch-none select-none shadow-lg"
+                >
+                  SLAM
+                </button>
+              </div>
 
               <button
                 type="button"
